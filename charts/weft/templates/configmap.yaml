@@ -29,6 +29,9 @@ data:
   {{- with $w.trustedProxies }}
   WEFT_TRUSTED_PROXIES: {{ join "," . | quote }}
   {{- end }}
+  {{- with $w.activation.linkTtl }}
+  WEFT_ACTIVATION_LINK_TTL: {{ . | quote }}
+  {{- end }}
   {{- if include "weft.hasCaCert" . }}
   WEFT_CA_CERT_FILE: /etc/weft/ca/{{ $w.caCert.key }}
   {{- end }}

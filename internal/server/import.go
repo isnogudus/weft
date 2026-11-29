@@ -6,7 +6,6 @@ import (
 	"net/http"
 
 	"weft/internal/directory"
-	"weft/internal/service"
 )
 
 const (
@@ -21,7 +20,7 @@ const (
 
 // handleImportUsers creates the posted rows one by one, reusing the exact
 // single-create pipeline per row (validation, bcrypt, id allocation under
-// allocMu). LDAP has no transactions: rows are independent, nothing is rolled
+// allocMu), including what a row without a password gets instead. LDAP has no transactions: rows are independent, nothing is rolled
 // back, and the authoritative outcome is the per-row result list. The batch
 // always answers 200 once it ran; only a malformed request is a 400.
 func (s *Server) handleImportUsers(w http.ResponseWriter, r *http.Request) {
@@ -63,6 +62,7 @@ func (s *Server) handleImportUsers(w http.ResponseWriter, r *http.Request) {
 			}
 			results = append(results, res)
 		}
+		noStore(w) // the results may carry activation tokens and passwords
 		writeJSON(w, http.StatusOK, importRespDTO{Results: results})
 	})
 }
@@ -82,17 +82,14 @@ func (s *Server) importOne(ctx context.Context, c directory.Conn, row importRowR
 		return res
 	}
 
-	u, err := s.svc.CreateUser(ctx, c, service.NewUser{
-		UID: row.UID, CN: row.CN, SN: row.SN,
-		GivenName: row.GivenName, DisplayName: row.DisplayName,
-		Password: row.Password, POSIX: row.POSIX.toInput(), Mail: row.Mail.toProfile(),
-		Extra: row.Extra,
-	})
+	u, issued, err := s.svc.CreateUser(ctx, c, row.toNewUser())
 	switch {
 	case err == nil:
 		res.Status = "created"
 		d := toUserDTO(u)
 		res.User = &d
+		res.Activation = toActivationDTO(issued.Activation)
+		res.Password = issued.Password
 	case errors.Is(err, directory.ErrAlreadyExists):
 		res.Status = "exists"
 	case isDirError(err):

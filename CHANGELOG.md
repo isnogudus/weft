@@ -4,6 +4,64 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+Upgrading from 0.5.0: no configuration change is required, and nothing in the
+directory has to be touched. Activation links stay off until
+`activation_secret` is set; without it weft behaves as before. Anything
+scripted against the JSON API should know that `POST /api/users` and the rows
+of `POST /api/users/import` now accept a missing `password` (see Added), and
+that the import rows no longer get a password made up by the browser.
+
+### Added
+- **Activation links.** With `activation_secret` set (at least 32 characters,
+  `WEFT_ACTIVATION_SECRET`), a user can be created without a password: the
+  admin gets a one-time link to pass on, and opening it makes weft generate
+  the password and show it to the user once. The link cannot be used to log
+  in anywhere -- not to weft, not to any other service binding against the
+  directory -- because `userPassword` holds the hash of a value derived from
+  the link's token with a key only weft has; activation binds as the user with
+  that value and replaces it with the new password over the `by self` write
+  access weft already requires. weft keeps no state for this and still has no
+  service account. The admin never learns the password. Links expire after
+  `activation_link_ttl` (default `168h`, `WEFT_ACTIVATION_LINK_TTL`), and the
+  expiry cannot be altered in the link. Changing the secret invalidates every
+  link not yet redeemed, nothing else. See "Activation links" in the README
+  and `docs/activation-link-concept.md`.
+  - "New user" offers "create activation link" (the default once the feature
+    is on) next to "set a password", and shows the link after creating.
+  - The user details gained "create activation link" for an existing user --
+    the answer to a forgotten password and to an expired link. The current
+    password stops working with that click.
+  - The bulk import gives rows without a password an activation link and
+    offers the links as `weft-aktivierungslinks.csv` (`uid,link,expires`).
+    Rows that bring a password keep it; test users from the generator get
+    generated passwords, not links.
+  - API: `POST /api/activate` (`{uid, token}` -> `{uid, password}`; public,
+    rate-limited per client IP separately from logins; `401` invalid or used
+    up, `410` expired, `404` when the feature is off),
+    `POST /api/users/{uid}/activation` (admin; a new link for an existing
+    user), `activation: {token, expires}` in the answers of `POST /api/users`
+    and `POST /api/users/import` for users created without a password, and
+    `activationEnabled` / `activationLinkTtlSeconds` in `GET /api/meta`.
+  - `-dev` has the feature on with a fixed, public key, so the flow can be
+    tried without setup. The demo profile in `compose.yml.example` sets a demo
+    key; the Helm chart reads the key from an existing Secret
+    (`weft.activation.secretName`).
+- `generatePassword: true` on `POST /api/users` and on import rows has the
+  server generate the password and return it once in the answer.
+- `GET /api/password/suggest` (admin) returns one generated password.
+
+### Changed
+- **Passwords are generated on the server** (`crypto/rand`) instead of in the
+  browser, in the same format as before (`k3pa.7xmq.e2tn`). "Vorschlagen"
+  asks the server; the bulk import no longer invents a password per row in
+  the review table -- a row without one shows what it will get (a link, or a
+  generated password) and receives it during the import. A password typed
+  into the review table still wins.
+- Responses that carry a password or an activation token are sent with
+  `Cache-Control: no-store`.
+
 ## [0.5.0] - 2026-10-09
 
 Upgrading from 0.4.0: deployments behind relayd, httpd, nginx, a Kubernetes

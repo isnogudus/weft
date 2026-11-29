@@ -171,6 +171,25 @@ admin_uid = "admin"
 # bcrypt_cost         = 12
 # max_password_length = 72       # bcrypt truncates beyond 72 bytes
 
+# --- Activation links ---
+# With activation_secret set, a user can be created without a password: the
+# admin gets a one-time link to pass on, and opening it makes weft generate
+# the password and show it to the user once (see "Activation links" in the
+# README). The link cannot be used to log in anywhere, and the admin never
+# learns the password.
+#
+# The secret keys the HMAC that turns a link's token into the bind password
+# weft stores (hashed) until activation. It is the only thing weft needs for
+# this, and it is configuration, not state:
+#   * generate it once:  openssl rand -base64 32   (at least 32 characters)
+#   * changing it invalidates every link not yet redeemed, nothing else
+#   * several weft instances in front of one directory need the same value
+#   * keep this file root-only (0600); the value is never logged
+# Empty (default) turns the feature off: creating a user requires a password.
+# Env: WEFT_ACTIVATION_SECRET, WEFT_ACTIVATION_LINK_TTL.
+# activation_secret   = ""
+# activation_link_ttl = "168h"   # how long a link stays redeemable (7 days)
+
 # --- Sandbox ---
 # Every non-dev run uses privilege separation (a monitor/worker process split;
 # see README). When STARTED AS ROOT the worker chroot(2)s and drops privileges to

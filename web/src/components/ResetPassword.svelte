@@ -1,8 +1,7 @@
 <script>
-  import { api } from '../lib/api.js'
+  import { api, suggestPassword } from '../lib/api.js'
   import { app } from '../lib/store.svelte.js'
   import { t } from '../lib/i18n.svelte.js'
-  import { generatePassword } from '../lib/password-gen.js'
 
   let { uid, onClose } = $props()
   let newPassword = $state('')
@@ -13,9 +12,14 @@
   let show = $state(false)
   const max = $derived(app.meta?.maxPasswordLength ?? 72)
 
-  function suggest() {
-    newPassword = confirm = generatePassword()
-    show = true
+  async function suggest() {
+    error = ''
+    try {
+      newPassword = confirm = await suggestPassword()
+      show = true
+    } catch (err) {
+      error = err.message || t('Fehlgeschlagen.')
+    }
   }
 
   async function submit(e) {

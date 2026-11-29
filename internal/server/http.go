@@ -36,6 +36,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	}
 }
 
+// noStore marks a response that carries a secret in the clear (a generated
+// password, an activation token) as not to be kept by any cache.
+func noStore(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+}
+
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, errorResponse{Error: msg})
 }
@@ -76,7 +82,7 @@ func readJSONMax(w http.ResponseWriter, r *http.Request, dst any, limit int64) e
 	return nil
 }
 
-// clientIP returns the client IP the login rate limiter keys on.
+// clientIP returns the client IP the rate limiters (login, activation) key on.
 //
 // X-Forwarded-For is only believed when the TCP peer (RemoteAddr) is one of the
 // trusted proxies: its leftmost entries are whatever the client sent, and every

@@ -45,6 +45,23 @@ weft:
   # Empty means the header is ignored and all clients behind the Ingress share
   # one rate-limit bucket.
   trustedProxies: []
+  # Activation links: users are created without a password and activate
+  # their account through a one-time link (see "Activation links" in the
+  # README). The HMAC key behind them comes from an existing Secret -- the
+  # chart deliberately takes no plain value for it:
+  #
+  #   kubectl create secret generic weft-activation \
+  #     --from-literal=secret="$(openssl rand -base64 32)"
+  #
+  # Leave secretName empty to keep the feature off. Changing the Secret's
+  # value invalidates every link not yet redeemed; the pod reads it at start,
+  # so restart the deployment afterwards.
+  activation:
+    secretName: ""
+    key: secret
+    # How long a link stays redeemable, e.g. 72h. Empty keeps weft's default
+    # of 168h (7 days).
+    linkTtl: ""
   # Further WEFT_* settings as plain environment variables; see the README's
   # options table, e.g.:
   #   WEFT_ALLOW_ADMIN: "false"

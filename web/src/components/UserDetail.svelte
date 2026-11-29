@@ -2,9 +2,29 @@
   import { api } from '../lib/api.js'
   import { app } from '../lib/store.svelte.js'
   import { t, i18n } from '../lib/i18n.svelte.js'
+  import ActivationLink from './ActivationLink.svelte'
 
   let { user, onClose, onEdit } = $props()
   let groups = $state([])
+  const activationEnabled = !!app.meta?.activationEnabled
+  let activation = $state(null) // freshly issued { token, expires }
+  let issuing = $state(false)
+  let error = $state('')
+
+  // A new link replaces whatever the user could log in with before -- their
+  // password or an earlier link -- which is why it asks first.
+  async function issueActivation() {
+    if (!confirm(t('Neuen Aktivierungslink für "{uid}" erzeugen? Das bisherige Passwort und ein früherer Link werden sofort ungültig.', { uid: user.uid }))) return
+    issuing = true
+    error = ''
+    try {
+      activation = await api.post(`/users/${user.uid}/activation`)
+    } catch (err) {
+      error = err.message || t('Fehlgeschlagen.')
+    } finally {
+      issuing = false
+    }
+  }
   const userAttrs = app.meta?.userAttrs || []
   const attrLabel = (a) => (i18n.lang === 'de' ? a.labelDe : a.labelEn) || a.attr
   // Show the configured option's label instead of the raw LDAP value; an
@@ -73,7 +93,18 @@
       {/if}
     </div>
 
+    {#if activation}
+      <h2 style="margin-top:1.2rem; font-size:1rem">{t('Aktivierungslink')}</h2>
+      <div class="panel">
+        <ActivationLink uid={user.uid} {activation} />
+      </div>
+    {/if}
+    {#if error}<p class="error">{error}</p>{/if}
+
     <div class="row" style="justify-content:flex-end; margin-top:1rem">
+      {#if activationEnabled}
+        <button onclick={issueActivation} disabled={issuing}>{activation ? t('Neuen Link erzeugen') : t('Aktivierungslink erzeugen')}</button>
+      {/if}
       <button onclick={() => onEdit(user)}>{t('Bearbeiten')}</button>
       <button class="primary" onclick={onClose}>{t('Schließen')}</button>
     </div>

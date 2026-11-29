@@ -57,6 +57,13 @@ services:
     volumes:
       - ./weft.toml:/etc/weft/weft.toml:ro
     command: ["-config", "/etc/weft/weft.toml"]
+    # Activation links (users activate their account through a one-time link
+    # instead of being handed a password) need a key. Set activation_secret in
+    # ./weft.toml, or keep it out of the file and pass it from the environment
+    # (e.g. an .env file next to compose.yaml, which is gitignored too):
+    #   openssl rand -base64 32
+    # environment:
+    #   WEFT_ACTIVATION_SECRET: ${WEFT_ACTIVATION_SECRET:?generate one first}
     # The image ships a HEALTHCHECK against /api/healthz (200 while LDAP is
     # reachable, 503 otherwise), so `docker compose ps` shows healthy/unhealthy
     # without extra configuration here.
@@ -107,6 +114,9 @@ services:
       WEFT_TLS_MODE: plain
       WEFT_ALLOW_PLAIN_BIND: "true"   # internal compose network only
       WEFT_COOKIE_SECURE: "false"     # plain-HTTP demo access
+      # Turns activation links on for the demo. This value is public -- never
+      # reuse it; generate your own with `openssl rand -base64 32`.
+      WEFT_ACTIVATION_SECRET: "demo-only-activation-secret-do-not-reuse"
     volumes:
       - ./contrib/docker/weft.toml:/etc/weft/weft.toml:ro
     command: ["-config", "/etc/weft/weft.toml"]

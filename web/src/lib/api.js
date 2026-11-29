@@ -55,7 +55,9 @@ async function request(method, path, body) {
   const text = await res.text()
   const data = text ? JSON.parse(text) : null
 
-  if (res.status === 401 && path !== '/login' && onSessionLost) {
+  // A 401 from /login or /activate is about the credentials just submitted,
+  // not about the session.
+  if (res.status === 401 && path !== '/login' && path !== '/activate' && onSessionLost) {
     const cb = onSessionLost
     onSessionLost = null
     if (expireTimer) clearTimeout(expireTimer)
@@ -71,6 +73,12 @@ async function request(method, path, body) {
     throw err
   }
   return data
+}
+
+// suggestPassword asks the server for one generated password (admin only).
+// Nothing is written; the form still has to be submitted.
+export async function suggestPassword() {
+  return (await request('GET', '/password/suggest')).password
 }
 
 export const api = {

@@ -145,7 +145,53 @@ const en = {
   // Passwords / generator
   'Vorschlagen': 'Suggest',
   'Passwort vorschlagen': 'Suggest a password',
-  'Neues Passwort vorschlagen': 'Suggest a new password',
+  'Bitte ein Passwort eingeben oder eines vorschlagen lassen.': 'Please enter a password, or have one suggested.',
+
+  // Activation links (admin side)
+  'Zugang': 'Access',
+  'Aktivierungslink': 'Activation link',
+  'Aktivierungslink erzeugen': 'Create activation link',
+  'Neuen Link erzeugen': 'Create a new link',
+  'Passwort festlegen': 'Set a password',
+  'Der Benutzer bekommt kein Passwort. Nach dem Anlegen wird ein Link angezeigt, über den er sich selbst eines erzeugt.':
+    'The user gets no password. After creation a link is shown through which they generate one themselves.',
+  'Benutzer {uid} angelegt': 'User {uid} created',
+  'Aktivierungslink für {uid}:': 'Activation link for {uid}:',
+  'Kopieren': 'Copy',
+  'Kopiert': 'Copied',
+  'Kopieren fehlgeschlagen. Bitte den Link markieren und von Hand kopieren.':
+    'Copying failed. Please select the link and copy it by hand.',
+  'Gültig bis {date}.': 'Valid until {date}.',
+  'Wer den Link öffnet, bekommt einmalig ein neues Passwort angezeigt; danach ist der Link verbraucht. Anmelden kann man sich mit dem Link selbst nicht.':
+    'Whoever opens the link is shown a new password once; after that the link is used up. The link itself cannot be used to log in.',
+  'Der Link wird nur jetzt angezeigt. Geht er verloren, lässt sich in den Benutzerdetails ein neuer erzeugen.':
+    'The link is shown only now. If it gets lost, a new one can be created in the user details.',
+  'Neuen Aktivierungslink für "{uid}" erzeugen? Das bisherige Passwort und ein früherer Link werden sofort ungültig.':
+    'Create a new activation link for "{uid}"? The current password and any earlier link stop working immediately.',
+
+  // Activation page (user side)
+  'Konto aktivieren': 'Activate account',
+  'Konto {uid} aktivieren': 'Activate account {uid}',
+  'Konto {uid} ist aktiviert': 'Account {uid} is activated',
+  'Mit der Aktivierung wird ein Passwort für Sie erzeugt und einmalig angezeigt. Der Link ist danach verbraucht.':
+    'Activating generates a password for you and shows it once. The link is used up afterwards.',
+  'Aktiviere …': 'Activating …',
+  'Ihr Passwort:': 'Your password:',
+  'Die Punkte gehören zum Passwort.': 'The dots are part of the password.',
+  'Passwort kopieren': 'Copy password',
+  'Kopieren fehlgeschlagen. Bitte das Passwort abschreiben.': 'Copying failed. Please write the password down.',
+  'Das Passwort wird nicht noch einmal angezeigt. Bitte jetzt notieren oder im Passwortmanager speichern.':
+    'The password will not be shown again. Please note it down or save it in your password manager now.',
+  'Nach der Anmeldung können Sie es unter „Passwort ändern“ durch ein eigenes ersetzen.':
+    'After signing in you can replace it with one of your own under “Change password”.',
+  'Weiter zur Anmeldung': 'Continue to sign in',
+  'Zur Anmeldung': 'Go to sign in',
+  'Dieser Link ist ungültig oder wurde bereits verwendet.': 'This link is invalid or has already been used.',
+  'Dieser Link ist abgelaufen.': 'This link has expired.',
+  'Dieser Link ist unvollständig. Bitte den Link vollständig aus der Nachricht kopieren.':
+    'This link is incomplete. Please copy the whole link from the message.',
+  'Aktivierungslinks sind auf diesem Server nicht eingerichtet.': 'Activation links are not set up on this server.',
+  'Bitte bei der Administration einen neuen Link anfordern.': 'Please ask your administrator for a new link.',
 
   // Bulk import
   'Importieren': 'Import',
@@ -180,19 +226,30 @@ const en = {
   'ohne Mail': 'no mail',
   '{n} Zeilen; {ok} bereit, {conflict} übersprungen (uid existiert), {invalid} fehlerhaft.':
     '{n} rows; {ok} ready, {conflict} skipped (uid exists), {invalid} invalid.',
-  'Passwörter wurden generiert, wo die Datei keine enthielt; alle Felder sind editierbar.':
-    'Passwords were generated where the file had none; every field is editable.',
+  'Zeilen ohne Passwort bekommen einen Aktivierungslink; alle Felder sind editierbar.':
+    'Rows without a password get an activation link; every field is editable.',
+  'Für Zeilen ohne Passwort wird beim Import eines erzeugt; alle Felder sind editierbar.':
+    'Rows without a password get a generated one during the import; every field is editable.',
+  'wird erzeugt': 'will be generated',
   'Status': 'Status',
   'Lade bestehende Benutzer …': 'Loading existing users …',
-  'Erzeuge Passwörter … {done}/{total}': 'Generating passwords … {done}/{total}',
   'Importiere … {done}/{total}': 'Importing … {done}/{total}',
   'Import starten ({n} Benutzer)': 'Start import ({n} users)',
   '„Import starten“ setzt beim fehlgeschlagenen Block fort.': '“Start import” resumes at the failed chunk.',
   '{created} angelegt, {skipped} übersprungen (bereits vorhanden), {failed} fehlgeschlagen.':
     '{created} created, {skipped} skipped (already present), {failed} failed.',
-  'Die generierten Passwörter sind NUR JETZT abrufbar und werden nirgends gespeichert.':
-    'The generated passwords are available ONLY NOW and are not stored anywhere.',
-  'Passwörter als CSV herunterladen': 'Download passwords as CSV',
+  'Die Aktivierungslinks sind NUR JETZT abrufbar und werden nirgends gespeichert.':
+    'The activation links are available ONLY NOW and are not stored anywhere.',
+  'Aktivierungslinks als CSV herunterladen ({n})': 'Download activation links as CSV ({n})',
+  'Jeder Link zeigt beim Öffnen einmalig ein neues Passwort an und ist danach verbraucht. Anmelden kann man sich mit einem Link nicht.':
+    'Each link shows a new password once when opened and is used up afterwards. A link cannot be used to log in.',
+  'Die Passwörter sind NUR JETZT abrufbar und werden nirgends gespeichert.':
+    'The passwords are available ONLY NOW and are not stored anywhere.',
+  'Passwörter als CSV herunterladen ({n})': 'Download passwords as CSV ({n})',
+  '{n} Benutzer wurden angelegt, aber die Antwort mit ihrem Aktivierungslink ging verloren. Bitte in den Benutzerdetails einen neuen Link erzeugen:':
+    '{n} users were created, but the answer carrying their activation link was lost. Please create a new link in the user details:',
+  '{n} Benutzer wurden angelegt, aber die Antwort mit ihrem Passwort ging verloren. Bitte das Passwort neu setzen:':
+    '{n} users were created, but the answer carrying their password was lost. Please reset the password:',
   'Fehlgeschlagene Zeilen können nach Korrektur erneut importiert werden.':
     'Failed rows can be corrected and imported again.',
   'Zurück zur Überprüfung': 'Back to review',
@@ -278,6 +335,9 @@ const serverDe = {
   'invalid uid': 'ungültige uid',
   'uid required': 'uid erforderlich',
   'current password is incorrect': 'aktuelles Passwort ist falsch',
+  'activation link is invalid or has already been used': 'Aktivierungslink ist ungültig oder wurde bereits verwendet',
+  'activation link has expired': 'Aktivierungslink ist abgelaufen',
+  'activation links are not enabled on this server': 'Aktivierungslinks sind auf diesem Server nicht eingerichtet',
 }
 
 // serverMsg localizes an error message received from the API.

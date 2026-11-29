@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"weft/internal/config"
 	"weft/internal/directory"
@@ -21,10 +22,13 @@ import (
 type Service struct {
 	cfg     config.Config
 	allocMu sync.Mutex
+
+	now        func() time.Time // the clock activation expiry is judged by
+	activating keyedMutex       // one activation per uid at a time
 }
 
 // New returns a Service for the given configuration.
-func New(cfg config.Config) *Service { return &Service{cfg: cfg} }
+func New(cfg config.Config) *Service { return &Service{cfg: cfg, now: time.Now} }
 
 // Cfg exposes the configuration to the HTTP layer.
 func (s *Service) Cfg() config.Config { return s.cfg }
@@ -47,9 +51,13 @@ type NewUser struct {
 	SN          string
 	GivenName   string
 	DisplayName string
-	Password    string
-	POSIX       *POSIXInput
-	Mail        *directory.MailProfile
+	// Password is the password to set. Leave it empty to have weft come up
+	// with the credential: a generated password if GeneratePassword is set,
+	// otherwise a pending activation (if activation links are configured).
+	Password         string
+	GeneratePassword bool
+	POSIX            *POSIXInput
+	Mail             *directory.MailProfile
 	// Extra holds values for the configured extra attributes (config.UserAttrs),
 	// keyed by LDAP attribute name. Unknown keys are rejected.
 	Extra map[string]string
@@ -58,24 +66,28 @@ type NewUser struct {
 // CreateUser validates input, allocates POSIX ids if needed, hashes the
 // password and writes the entry. Allocation + write run under allocMu so two
 // concurrent creates cannot pick the same uidNumber.
-func (s *Service) CreateUser(ctx context.Context, c directory.Conn, in NewUser) (*directory.User, error) {
+//
+// Without NewUser.Password the returned Issued carries what weft chose instead
+// -- the activation link's token or the generated password. Neither is stored
+// anywhere in the clear, so the caller must hand it on now.
+func (s *Service) CreateUser(ctx context.Context, c directory.Conn, in NewUser) (*directory.User, Issued, error) {
 	if err := validName("uid", in.UID); err != nil {
-		return nil, err
+		return nil, Issued{}, err
 	}
 	s.collapseCNToUID(&in)
 	if err := validText("cn", in.CN); err != nil {
-		return nil, err
+		return nil, Issued{}, err
 	}
 	if err := validText("sn", in.SN); err != nil {
-		return nil, err
+		return nil, Issued{}, err
 	}
 	extra, err := s.normalizeExtra(in.Extra)
 	if err != nil {
-		return nil, err
+		return nil, Issued{}, err
 	}
-	hash, err := password.Hash(in.Password, s.cfg.BcryptCost)
+	hash, issued, err := s.newCredential(in)
 	if err != nil {
-		return nil, err
+		return nil, Issued{}, err
 	}
 
 	u := directory.User{
@@ -93,15 +105,38 @@ func (s *Service) CreateUser(ctx context.Context, c directory.Conn, in NewUser) 
 		defer s.allocMu.Unlock()
 		p, err := s.resolvePOSIX(ctx, c, in.UID, *in.POSIX, 0)
 		if err != nil {
-			return nil, err
+			return nil, Issued{}, err
 		}
 		u.POSIX = p
 	}
 
 	if err := c.CreateUser(ctx, u, hash); err != nil {
-		return nil, err
+		return nil, Issued{}, err
 	}
-	return &u, nil
+	return &u, issued, nil
+}
+
+// newCredential decides what goes into a new user's userPassword: the hash of
+// the password the caller chose, of a generated one, or -- for a pending
+// activation -- of the bind password derived from the link's token.
+func (s *Service) newCredential(in NewUser) (hash string, issued Issued, err error) {
+	switch {
+	case in.Password != "" && in.GeneratePassword:
+		return "", issued, errors.New("password and generatePassword exclude each other")
+	case in.Password != "":
+		hash, err = password.Hash(in.Password, s.cfg.BcryptCost)
+	case in.GeneratePassword:
+		issued.Password = password.Generate()
+		hash, err = password.Hash(issued.Password, s.cfg.BcryptCost)
+	case s.cfg.ActivationEnabled():
+		issued.Activation, hash, err = s.newActivation(in.UID)
+	default:
+		err = password.ErrEmpty
+	}
+	if err != nil {
+		return "", Issued{}, err
+	}
+	return hash, issued, nil
 }
 
 // resolvePOSIX fills in allocated/defaulted POSIX fields. currentUID is the uid

@@ -80,13 +80,26 @@ func applyEnv(c *Config) error {
 	if err := envInt("WEFT_BCRYPT_COST", &c.BcryptCost); err != nil {
 		return err
 	}
-	if v := os.Getenv("WEFT_SESSION_TIMEOUT"); v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil {
-			return fmt.Errorf("config: WEFT_SESSION_TIMEOUT: %w", err)
-		}
-		c.SessionTimeout = Duration(d)
+	if err := envDuration("WEFT_SESSION_TIMEOUT", &c.SessionTimeout); err != nil {
+		return err
 	}
+	envStr("WEFT_ACTIVATION_SECRET", &c.ActivationSecret)
+	if err := envDuration("WEFT_ACTIVATION_LINK_TTL", &c.ActivationLinkTTL); err != nil {
+		return err
+	}
+	return nil
+}
+
+func envDuration(key string, dst *Duration) error {
+	v := os.Getenv(key)
+	if v == "" {
+		return nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		return fmt.Errorf("config: %s: %w", key, err)
+	}
+	*dst = Duration(d)
 	return nil
 }
 

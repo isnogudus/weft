@@ -27,7 +27,7 @@ func setup(t *testing.T) (*Service, directory.Conn) {
 func TestCreateUserPlain(t *testing.T) {
 	s, c := setup(t)
 	ctx := context.Background()
-	u, err := s.CreateUser(ctx, c, NewUser{UID: "alice", CN: "Alice", SN: "A", Password: "hunter2hunter2"})
+	u, _, err := s.CreateUser(ctx, c, NewUser{UID: "alice", CN: "Alice", SN: "A", Password: "hunter2hunter2"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestCreateUserPlain(t *testing.T) {
 func TestCreateUserPOSIXDefaults(t *testing.T) {
 	s, c := setup(t)
 	ctx := context.Background()
-	u, err := s.CreateUser(ctx, c, NewUser{
+	u, _, err := s.CreateUser(ctx, c, NewUser{
 		UID: "bob", CN: "Bob", SN: "B", Password: "longenoughpw!",
 		POSIX: &POSIXInput{}, // all defaults
 	})
@@ -79,7 +79,7 @@ func TestCreateUserCNIdentity(t *testing.T) {
 
 	// cn is forced to equal the identifier regardless of what's submitted --
 	// LDAP requires the RDN's value to be one of the entry's own cn values.
-	u, err := s.CreateUser(ctx, admin, NewUser{UID: "jdoe", CN: "Should be ignored", SN: "Doe", Password: "hunter2hunter2"})
+	u, _, err := s.CreateUser(ctx, admin, NewUser{UID: "jdoe", CN: "Should be ignored", SN: "Doe", Password: "hunter2hunter2"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestCreateUserCNIdentity(t *testing.T) {
 	// Even an empty submitted cn (matching the SPA hiding that field in this
 	// mode) must not fail validText("cn", ...) -- it's populated from uid
 	// before validation runs.
-	if _, err := s.CreateUser(ctx, admin, NewUser{UID: "asmith", SN: "Smith", Password: "hunter2hunter2"}); err != nil {
+	if _, _, err := s.CreateUser(ctx, admin, NewUser{UID: "asmith", SN: "Smith", Password: "hunter2hunter2"}); err != nil {
 		t.Fatalf("create with empty cn should succeed in cn-identity mode: %v", err)
 	}
 
@@ -130,13 +130,13 @@ func TestCreateUserExtraAttrs(t *testing.T) {
 	ctx := context.Background()
 
 	// Required extra attribute missing -> reject.
-	_, err := s.CreateUser(ctx, c, NewUser{UID: "dora", CN: "Dora", SN: "D", Password: "longenoughpw!"})
+	_, _, err := s.CreateUser(ctx, c, NewUser{UID: "dora", CN: "Dora", SN: "D", Password: "longenoughpw!"})
 	if err == nil || !strings.Contains(err.Error(), "st") {
 		t.Fatalf("expected required-attr error, got %v", err)
 	}
 
 	// Unknown key -> reject.
-	_, err = s.CreateUser(ctx, c, NewUser{
+	_, _, err = s.CreateUser(ctx, c, NewUser{
 		UID: "dora", CN: "Dora", SN: "D", Password: "longenoughpw!",
 		Extra: map[string]string{"st": "NI", "surprise": "x"},
 	})
@@ -145,7 +145,7 @@ func TestCreateUserExtraAttrs(t *testing.T) {
 	}
 
 	// Valid create round-trips; empty optional value is dropped.
-	u, err := s.CreateUser(ctx, c, NewUser{
+	u, _, err := s.CreateUser(ctx, c, NewUser{
 		UID: "dora", CN: "Dora", SN: "D", Password: "longenoughpw!",
 		Extra: map[string]string{"st": " NI ", "telephoneNumber": ""},
 	})
@@ -196,7 +196,7 @@ func TestCreateUserRejectsValueOutsideConfiguredOptions(t *testing.T) {
 	s := New(cfg)
 	ctx := context.Background()
 
-	_, err = s.CreateUser(ctx, admin, NewUser{
+	_, _, err = s.CreateUser(ctx, admin, NewUser{
 		UID: "dora", CN: "Dora", SN: "D", Password: "longenoughpw!",
 		Extra: map[string]string{"destinationIndicator": "SomethingElse"},
 	})
@@ -204,7 +204,7 @@ func TestCreateUserRejectsValueOutsideConfiguredOptions(t *testing.T) {
 		t.Fatalf("expected an out-of-options error, got %v", err)
 	}
 
-	u, err := s.CreateUser(ctx, admin, NewUser{
+	u, _, err := s.CreateUser(ctx, admin, NewUser{
 		UID: "dora", CN: "Dora", SN: "D", Password: "longenoughpw!",
 		Extra: map[string]string{"destinationIndicator": "HideExternally"},
 	})
@@ -218,7 +218,7 @@ func TestCreateUserRejectsValueOutsideConfiguredOptions(t *testing.T) {
 
 func TestCreateUserRejectsBadUID(t *testing.T) {
 	s, c := setup(t)
-	_, err := s.CreateUser(context.Background(), c, NewUser{
+	_, _, err := s.CreateUser(context.Background(), c, NewUser{
 		UID: "evil,dc=x", CN: "E", SN: "E", Password: "longenoughpw!",
 	})
 	if err == nil || !strings.Contains(err.Error(), "uid") {
@@ -228,7 +228,7 @@ func TestCreateUserRejectsBadUID(t *testing.T) {
 
 func TestCreateUserRejectsLongPassword(t *testing.T) {
 	s, c := setup(t)
-	_, err := s.CreateUser(context.Background(), c, NewUser{
+	_, _, err := s.CreateUser(context.Background(), c, NewUser{
 		UID: "carol", CN: "C", SN: "C", Password: strings.Repeat("x", 73),
 	})
 	if err == nil {
@@ -251,7 +251,7 @@ func TestCreateGroupAllocatesGID(t *testing.T) {
 func TestToggleMailProfile(t *testing.T) {
 	s, c := setup(t)
 	ctx := context.Background()
-	if _, err := s.CreateUser(ctx, c, NewUser{UID: "d", CN: "D", SN: "D", Password: "longenoughpw!"}); err != nil {
+	if _, _, err := s.CreateUser(ctx, c, NewUser{UID: "d", CN: "D", SN: "D", Password: "longenoughpw!"}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := s.UpdateUser(ctx, c, NewUser{

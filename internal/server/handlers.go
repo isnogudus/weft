@@ -11,6 +11,7 @@ import (
 
 	"weft/internal/applog"
 	"weft/internal/directory"
+	"weft/internal/password"
 	"weft/internal/service"
 )
 
@@ -170,6 +171,8 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 		UserAttrs:                 attrs,
 		TestUserGenerator:         c.TestUserGenerator,
 		AdminCanChangeOwnPassword: c.AdminCanChangeOwnPassword,
+		ActivationEnabled:         c.ActivationEnabled(),
+		ActivationLinkTTLSeconds:  int(c.ActivationLinkTTL.D().Seconds()),
 	})
 }
 
@@ -412,17 +415,21 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.withConn(w, r, func(c directory.Conn) {
-		u, err := s.svc.CreateUser(r.Context(), c, service.NewUser{
-			UID: req.UID, CN: req.CN, SN: req.SN,
-			GivenName: req.GivenName, DisplayName: req.DisplayName,
-			Password: req.Password, POSIX: req.POSIX.toInput(), Mail: req.Mail.toProfile(),
-			Extra: req.Extra,
-		})
+		u, issued, err := s.svc.CreateUser(r.Context(), c, req.toNewUser())
 		if err != nil {
 			handleServiceError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusCreated, toUserDTO(u))
+		if issued.Activation != nil {
+			applog.Infof("activation: link issued for new user %q, expires %s",
+				u.UID, issued.Activation.Expires.UTC().Format(time.RFC3339))
+		}
+		noStore(w)
+		writeJSON(w, http.StatusCreated, createdUserDTO{
+			userDTO:    toUserDTO(u),
+			Activation: toActivationDTO(issued.Activation),
+			Password:   issued.Password,
+		})
 	})
 }
 
@@ -473,6 +480,87 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
+}
+
+// --- activation links ---
+
+// The activation answers are fixed strings: one for everything that makes a
+// link unusable (so the endpoint does not tell which uids exist), one for
+// expiry (decided from the token alone), one for the feature being off.
+const activationInvalidMsg = "activation link is invalid or has already been used"
+const activationExpiredMsg = "activation link has expired"
+const activationDisabledMsg = "activation links are not enabled on this server"
+
+// handleActivate redeems an activation link: it binds as the user with the
+// password derived from the token, sets a generated password and returns it --
+// the only time that password is shown. It is public on purpose and looks at
+// neither the session cookie nor the CSRF header. The link itself has done
+// nothing by being opened: the SPA sends this request on a click, so mail
+// scanners and link previews that fetch the URL cannot use it up.
+func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request) {
+	if !s.cfg.ActivationEnabled() {
+		writeError(w, http.StatusNotFound, activationDisabledMsg)
+		return
+	}
+	ip := clientIP(r, s.proxies)
+	if !s.activate.allow(ip) {
+		writeError(w, http.StatusTooManyRequests, "too many attempts, please try again later")
+		return
+	}
+	var req activateReq
+	if err := readJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	pw, err := s.svc.Activate(r.Context(), s.dir, req.UID, req.Token)
+	switch {
+	case err == nil:
+	case errors.Is(err, service.ErrActivationInvalid):
+		writeError(w, http.StatusUnauthorized, activationInvalidMsg)
+		return
+	case errors.Is(err, service.ErrActivationExpired):
+		writeError(w, http.StatusGone, activationExpiredMsg)
+		return
+	default:
+		// The bind succeeded or never got that far; either way this is the
+		// directory failing, not the link.
+		applog.Warnf("activation: uid %q: %v", req.UID, err)
+		writeDirError(w, err)
+		return
+	}
+	s.activate.reset(ip)
+	applog.Infof("activation: uid %q activated", req.UID)
+	noStore(w)
+	writeJSON(w, http.StatusOK, activatedDTO{UID: req.UID, Password: pw})
+}
+
+// handleIssueActivation puts an existing user back into the pending state and
+// returns a new link's token. The user's current password, or a previous link,
+// stops working with this call -- that is what makes it the answer to both a
+// forgotten password and an expired link.
+func (s *Server) handleIssueActivation(w http.ResponseWriter, r *http.Request) {
+	if !s.cfg.ActivationEnabled() {
+		writeError(w, http.StatusNotFound, activationDisabledMsg)
+		return
+	}
+	uid := chi.URLParam(r, "uid")
+	s.withConn(w, r, func(c directory.Conn) {
+		act, err := s.svc.IssueActivation(r.Context(), c, uid)
+		if err != nil {
+			handleServiceError(w, err)
+			return
+		}
+		applog.Infof("activation: link issued for %q, expires %s", uid, act.Expires.UTC().Format(time.RFC3339))
+		noStore(w)
+		writeJSON(w, http.StatusOK, toActivationDTO(act))
+	})
+}
+
+// handleSuggestPassword returns one generated password for the admin UI's
+// "suggest" buttons. Nothing is written; the admin still submits it.
+func (s *Server) handleSuggestPassword(w http.ResponseWriter, r *http.Request) {
+	noStore(w)
+	writeJSON(w, http.StatusOK, suggestedPasswordDTO{Password: password.Generate()})
 }
 
 func (s *Server) handleRenameUser(w http.ResponseWriter, r *http.Request) {

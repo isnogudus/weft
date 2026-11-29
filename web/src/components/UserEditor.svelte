@@ -1,8 +1,8 @@
 <script>
-  import { api } from '../lib/api.js'
+  import { api, suggestPassword } from '../lib/api.js'
   import { app } from '../lib/store.svelte.js'
   import { t, i18n } from '../lib/i18n.svelte.js'
-  import { generatePassword } from '../lib/password-gen.js'
+  import ActivationLink from './ActivationLink.svelte'
 
   let { user, onClose, onSaved } = $props()
   const isNew = !user.uid
@@ -20,6 +20,13 @@
   let givenName = $state(user.givenName || '')
   let displayName = $state(user.displayName || '')
   let password = $state('')
+  // New users get an activation link instead of a password when the server
+  // has activation links configured; "set a password" stays available.
+  const activationEnabled = !!app.meta?.activationEnabled
+  let credential = $state(activationEnabled ? 'link' : 'password') // link | password
+  // Set once the user was created with a link: the dialog then shows the link
+  // instead of the form, since this is the only time it can be shown.
+  let issued = $state(null) // { uid, activation }
 
   let hasPosix = $state(!!user.posix)
   let uidNumber = $state(user.posix?.uidNumber || '')
@@ -93,7 +100,14 @@
     error = ''
     busy = true
     try {
-      if (isNew) {
+      if (isNew && credential === 'link') {
+        const created = await api.post('/users', { uid, ...buildPayload() })
+        if (created.activation) {
+          issued = { uid: created.uid, activation: created.activation }
+          return // keep the dialog open to show the link
+        }
+      } else if (isNew) {
+        if (!password) throw new Error(t('Bitte ein Passwort eingeben oder eines vorschlagen lassen.'))
         if (password.length > (meta.maxPasswordLength ?? 72)) {
           throw new Error(t('Passwort: höchstens {n} Zeichen.', { n: meta.maxPasswordLength }))
         }
@@ -108,8 +122,30 @@
       busy = false
     }
   }
+
+  async function suggest() {
+    error = ''
+    try {
+      password = await suggestPassword()
+      showPw = true
+    } catch (err) {
+      error = err.message || t('Fehlgeschlagen.')
+    }
+  }
 </script>
 
+{#if issued}
+  <!-- The user exists; closing must refresh the list, whichever way it happens. -->
+  <div class="modal-backdrop" onclick={onSaved}>
+    <div class="modal" onclick={(e) => e.stopPropagation()}>
+      <h2>{t('Benutzer {uid} angelegt', { uid: issued.uid })}</h2>
+      <ActivationLink uid={issued.uid} activation={issued.activation} />
+      <div class="row" style="justify-content:flex-end">
+        <button class="primary" type="button" onclick={onSaved}>{t('Schließen')}</button>
+      </div>
+    </div>
+  </div>
+{:else}
 <div class="modal-backdrop" onclick={onClose}>
   <form class="modal" onclick={(e) => e.stopPropagation()} onsubmit={submit}>
     <h2>{isNew ? t('Neuer Benutzer') : t('Benutzer {uid} bearbeiten', { uid: user.uid })}</h2>
@@ -126,12 +162,24 @@
     {/if}
     <label><span>displayName</span><input bind:value={displayName} /></label>
     {#if isNew}
-      <label><span>{t('Passwort *')}</span>
-        <span class="row" style="gap:0.4rem">
-          <input type={showPw ? 'text' : 'password'} bind:value={password} style="flex:1" />
-          <button type="button" onclick={() => { password = generatePassword(); showPw = true }} title={t('Passwort vorschlagen')}>{t('Vorschlagen')}</button>
-        </span>
-      </label>
+      {#if activationEnabled}
+        <fieldset>
+          <legend>{t('Zugang')}</legend>
+          <label style="margin-bottom:0.4rem"><input type="radio" bind:group={credential} value="link" style="width:auto" /> {t('Aktivierungslink erzeugen')}</label>
+          <label style="margin-bottom:0"><input type="radio" bind:group={credential} value="password" style="width:auto" /> {t('Passwort festlegen')}</label>
+          {#if credential === 'link'}
+            <p class="muted" style="margin:0.6rem 0 0">{t('Der Benutzer bekommt kein Passwort. Nach dem Anlegen wird ein Link angezeigt, über den er sich selbst eines erzeugt.')}</p>
+          {/if}
+        </fieldset>
+      {/if}
+      {#if credential === 'password'}
+        <label><span>{t('Passwort *')}</span>
+          <span class="row" style="gap:0.4rem">
+            <input type={showPw ? 'text' : 'password'} bind:value={password} style="flex:1" />
+            <button type="button" onclick={suggest} title={t('Passwort vorschlagen')}>{t('Vorschlagen')}</button>
+          </span>
+        </label>
+      {/if}
     {/if}
 
     <fieldset>
@@ -187,3 +235,4 @@
     </div>
   </form>
 </div>
+{/if}

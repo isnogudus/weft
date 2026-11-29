@@ -160,6 +160,21 @@ describe('rowsToFields / toRowPayload', () => {
     expect(p.posix.primaryGroup).toBe('users')
     expect(p.extra).toEqual({ st: 'NI', ou: '', telephoneNumber: '', funkrufname: '' })
     expect(p.mail).toBeUndefined()
+    expect(p.password).toBe('pw')
+    expect(p.generatePassword).toBeUndefined()
+  })
+  it('leaves the credential of a row without a password to the server', () => {
+    const f = { uid: 'anna', sn: 'Müller' }
+    // Default: no password, no flag -- the server issues an activation link.
+    const link = toRowPayload(f, 0, {})
+    expect(link.password).toBe('')
+    expect(link.generatePassword).toBeUndefined()
+    // With the option the server generates a password instead.
+    expect(toRowPayload(f, 0, { generatePassword: true }).generatePassword).toBe(true)
+    // A row's own password always wins over the option.
+    const own = toRowPayload({ ...f, password: 'pw' }, 0, { generatePassword: true })
+    expect(own.password).toBe('pw')
+    expect(own.generatePassword).toBeUndefined()
   })
 })
 

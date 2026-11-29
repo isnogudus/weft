@@ -28,10 +28,17 @@ identifiers and API are English.
   and sorts the full (search-)filtered result set server-side and pages it
   from there; a persistent "N users total" count stays visible independent of
   the current search or page.
+- **Activation links.** With `activation_secret` set, a new user gets no
+  password from the admin but a one-time link: opening it generates the
+  password and shows it to the user once. The link cannot be used to log in
+  anywhere, the admin never learns the password, and weft still keeps no
+  state and no service account — see [Activation links](#activation-links).
 - **Bulk import.** Upload a CSV, Excel (.xlsx) or Apple Numbers user list, map
   its columns, review/edit every row in the browser, then create the users.
-  Files are parsed client-side; missing passwords are generated (see
-  [Security](#security)) and offered once as a CSV download (never stored). An
+  Files are parsed client-side. Rows without a password get an activation link
+  (or, without `activation_secret`, a generated password — see
+  [Security](#security)); links and passwords are offered once as a CSV
+  download (never stored). An
   optional test-user generator (`enable_test_user_generator`, off by default)
   adds a second entry point that creates a block of synthetic users instead of
   reading a file, optionally with one uniform password for the whole batch —
@@ -273,6 +280,9 @@ examples do for the `[[user_attr]]` tables).
 | **Passwords** | | | |
 | `bcrypt_cost` | `12` | `WEFT_BCRYPT_COST` | cost of the `{CRYPT}$2b$` hash weft writes |
 | `max_password_length` | `72` | — | bcrypt truncates beyond 72 bytes |
+| **Activation links** | | | |
+| `activation_secret` | *(empty = off)* | `WEFT_ACTIVATION_SECRET` | HMAC key for [activation links](#activation-links), at least 32 characters; changing it invalidates every link not yet redeemed |
+| `activation_link_ttl` | `168h` | `WEFT_ACTIVATION_LINK_TTL` | how long a link stays redeemable after it was issued |
 | **Sandbox (Unix; no-op elsewhere)** | | | |
 | `sandbox` | `true` | `WEFT_SANDBOX` | master switch for pledge/unveil + privsep confinement |
 | `chroot` | `/var/empty` | `WEFT_CHROOT` | worker chroot when started as root; empty disables |
@@ -286,11 +296,13 @@ examples do for the `[[user_attr]]` tables).
 | `tls_cert_file` / `tls_key_file` | — | `WEFT_TLS_CERT_FILE` / `WEFT_TLS_KEY_FILE` | serve HTTPS directly instead of behind a proxy |
 | `session_timeout` | `30m` | `WEFT_SESSION_TIMEOUT` | idle expiry, sliding; drives the SPA's auto-logout |
 | `cookie_secure` | `true` | `WEFT_COOKIE_SECURE` | `false` only for local plain-HTTP dev |
-| `trusted_proxies` | *(empty)* | `WEFT_TRUSTED_PROXIES` (comma-separated) | CIDRs or IPs of reverse proxies whose `X-Forwarded-For` is believed for the login rate limit; empty = ignore the header |
+| `trusted_proxies` | *(empty)* | `WEFT_TRUSTED_PROXIES` (comma-separated) | CIDRs or IPs of reverse proxies whose `X-Forwarded-For` is believed for the login and activation rate limits; empty = ignore the header |
 
 `-dev` runs against an in-memory fake directory with no LDAP server at all
 (admin password from `-dev-rootpw`, default `rootpw`); it is for development,
-never for a deployment.
+never for a deployment. Activation links are on in `-dev` with a fixed,
+public key unless `activation_secret` is set, so the flow can be tried without
+any setup.
 
 For a same-host deployment, point `ldap_url` at ldapd's Unix socket —
 `ldap_url = "ldapi:///var/run/ldapi"` (with `listen on "/var/run/ldapi"` in
@@ -403,11 +415,102 @@ cluster expects:
   variable, `weft.configToml` a `weft.toml` for what has no variable (the
   `[[user_attr]]` tables), and `weft.caCert` mounts the LDAP server's CA from
   a Secret or ConfigMap. Config changes roll the pod.
+- **Activation links.** `weft.activation.secretName` names an existing Secret
+  holding the [`activation_secret`](#activation-links) (key `secret` unless
+  `weft.activation.key` says otherwise); the chart never takes the key as a
+  plain value. Create it once with
+  `kubectl create secret generic weft-activation --from-literal=secret="$(openssl rand -base64 32)"`.
 - **Ingress.** Optional (`ingress.enabled`); terminate TLS there, since
   `cookie_secure` stays on. Set `weft.trustedProxies` to the Ingress
   controller's pod CIDR (e.g. `["10.244.0.0/16"]`), or the login rate limit
   sees only the controller and all clients share one bucket. Without one, `kubectl port-forward` to the Service
   and open http://localhost:8080/.
+
+## Activation links
+
+Handing out passwords means somebody other than the user has seen them. With
+`activation_secret` set, weft creates users without one:
+
+1. The admin creates the user (or imports a list) and gets an **activation
+   link** per user, shown once, to pass on by mail or chat. weft sends nothing
+   itself.
+2. The user opens the link and presses "Activate account". weft generates a
+   password, sets it, and shows it — once. The link is now used up.
+3. The user logs in with that password and can replace it with one of their
+   own under "Change password".
+
+"Create activation link" in the user details does the same for an existing
+user, which makes it the answer to a forgotten password and to an expired
+link: the user's current password, or an earlier link, stops working with
+that click.
+
+```toml
+# openssl rand -base64 32
+activation_secret   = "…at least 32 characters…"
+activation_link_ttl = "168h"   # default: 7 days
+```
+
+Without `activation_secret` the feature is off: creating a user requires a
+password as before, and the UI does not offer links. The startup log says
+which mode is active.
+
+### How it works, and what it guarantees
+
+weft keeps no token table and has no service account, so the directory is
+the only store. On creation it writes the bcrypt hash of a *derived* value
+into `userPassword`:
+
+```
+token        = <exp> "." <rand>     exp: Unix seconds, rand: 32 random letters and digits
+bindpw       = base64url(HMAC-SHA256(activation_secret, uid "." token))
+userPassword = {CRYPT} bcrypt(bindpw)
+link         = https://<weft>/activate#uid=<uid>&token=<token>
+```
+
+- **The link is not a password.** It carries the token only. Binding with the
+  token fails everywhere — at weft's own login and at every other service
+  using the directory (Synapse, mail, shell) — because the entry's one bind
+  password is derived with a key only weft has. Until activation the account
+  is effectively locked.
+- **One-time.** Activation binds *as the user* with the derived value and
+  replaces `userPassword` with the hash of the new password, over the
+  `by self` write access weft requires anyway — no new ACL. After that the
+  derived value no longer binds, and neither does a second click.
+- **The admin never knows the password.** It is generated on activation and
+  shown to whoever opened the link.
+- **Expiry is tamper-proof.** The expiry is part of the token and therefore
+  of the derivation: change it in the link and the bind fails. Past the
+  expiry weft refuses to derive, and nobody else can.
+- **Opening the link does nothing.** uid and token sit in the URL fragment,
+  which browsers do not send: the token appears in no access log, proxy log
+  or referer, and mail scanners and link previews that fetch the URL cannot
+  use it up. Only the button sends the request.
+- **No user enumeration.** An unknown uid, a wrong token and a used-up link
+  get the same answer; activation attempts are rate-limited per client IP,
+  separately from logins.
+
+### Operating notes
+
+- **The key is configuration, not state.** Nothing grows, nothing needs a
+  backup. Changing `activation_secret` invalidates every link not yet
+  redeemed — the one way to kill all open links at once — and touches no
+  activated account, whose password does not depend on the key.
+- Several weft instances in front of one directory need the same key;
+  otherwise only the issuing instance can redeem a link.
+- Links are built from the address the admin's browser has open
+  (`window.location.origin`). Issue them through the public address, not an
+  internal hostname or a port-forward.
+- Behind a reverse proxy set `trusted_proxies`, or all clients share one
+  activation rate-limit bucket.
+- weft cannot list who has not activated yet (that would need a marker in the
+  entry; see the [concept](docs/activation-link-concept.md), stage 2). An
+  expired, unredeemed link leaves a locked account behind until the admin
+  issues a new link, sets a password or deletes the user.
+- The admin uid gets no activation link, and neither does a uid outside
+  weft's own naming rules.
+
+The design, with the alternatives that were rejected, is written up in
+[`docs/activation-link-concept.md`](docs/activation-link-concept.md).
 
 ## Security
 
@@ -438,12 +541,17 @@ cluster expects:
   password check during the bind operation itself, not anonymous reads.
 - Passwords are hashed client-side (bcrypt) before `userPassword` is written;
   inputs longer than 72 bytes are rejected (bcrypt truncation).
-- **Generated passwords** ("Vorschlagen", bulk import) are random and easy to
-  type, e.g. `k3pa.7xmq.e2tn`: 12 characters from lowercase letters and digits,
-  at least one of each, 60 bits of entropy -- ample behind bcrypt. The dots are
-  part of the password. There are no uppercase letters, no easily confused `l`
-  and `o`, and no `y`/`z`, which QWERTY and QWERTZ keyboards swap. They are
-  produced in the browser with `crypto.getRandomValues`.
+- **Generated passwords** ("Vorschlagen", bulk import, activation) are random
+  and easy to type, e.g. `k3pa.7xmq.e2tn`: 12 characters from lowercase letters
+  and digits, at least one of each, 60 bits of entropy -- ample behind bcrypt.
+  The dots are part of the password. There are no uppercase letters, no easily
+  confused `l` and `o`, and no `y`/`z`, which QWERTY and QWERTZ keyboards swap.
+  They are produced on the server with `crypto/rand`; responses carrying one
+  (or an activation token) are sent with `Cache-Control: no-store`.
+- **Activation links** cannot be used to bind, are one-time, and expire; see
+  [Activation links](#activation-links). `POST /api/activate` is the one
+  state-changing endpoint that works without a session: the token is the
+  proof, and it is rate-limited per client IP.
 - **Password hashes are opaque to weft.** It never reads `userPassword` to
   display, compare or verify it; only the directory server verifies it, on
   bind. The one read is the uid rename on ldapd, which has no ModifyDN and
@@ -624,15 +732,33 @@ GET  /healthz          GET  /setup/status     GET /meta
 POST /setup/bootstrap
 GET/POST /users        GET/PUT/DELETE /users/{uid}
 POST /users/{uid}/password    POST /users/{uid}/rename    GET /users/{uid}/groups
+POST /users/{uid}/activation  GET  /password/suggest      POST /activate
 GET/POST /groups       DELETE /groups/{cn}
 POST /groups/{cn}/members     DELETE /groups/{cn}/members/{uid}
 ```
 
-`/users*`, `/groups*` and `/setup/bootstrap` are admin-only; `/me*` is
-available to every authenticated user. Besides `/login`, the unauthenticated
-endpoints are `GET /setup/status` — reachability plus the admin identity for
-the login screen, `{ reachable, adminUid, adminDn }`, nothing about the
-directory's contents — and `GET /healthz` (see below).
+`/users*`, `/groups*`, `/password/suggest` and `/setup/bootstrap` are
+admin-only; `/me*` is available to every authenticated user. Besides `/login`,
+the unauthenticated endpoints are `GET /setup/status` — reachability plus the
+admin identity for the login screen, `{ reachable, adminUid, adminDn }`,
+nothing about the directory's contents —, `GET /healthz` (see below) and
+`POST /activate`.
+
+`POST /users` (and each row of `POST /users/import`) takes `password` as
+optional. Without it the answer carries what weft issued instead:
+`activation: { token, expires }` for a user pending activation, or `password`
+when the request set `generatePassword: true`. Without `activation_secret`, a
+request with neither is a 400, as before. Neither value is stored in the
+clear; it is in that response or nowhere. `POST /users/{uid}/activation`
+issues a new link for an existing user (`{ token, expires }`) and invalidates
+the current password. The link is `<origin>/activate#uid=<uid>&token=<token>`;
+building it is the client's job, since only the browser knows weft's public
+address.
+
+`POST /activate` takes `{ uid, token }` and answers `{ uid, password }` once;
+`401` for a link that is invalid, used up or for an unknown uid (one message
+for all three), `410` for an expired one, `429` when rate-limited, `404`
+without `activation_secret`.
 
 `GET /users` supports `q` (search term), `page` (1-based, default 1) and
 `pageSize` (default 25, max 200), returning `{ users, total, page, pageSize }`.
@@ -649,8 +775,8 @@ internal/directory  the Directory/Conn abstraction + sentinel errors
   ├── ldapclient    go-ldap/v3 implementation (flavors: ldapd, openldap)
   └── fake          in-memory implementation for tests and -dev
 internal/idalloc    pure next-free-number allocation
-internal/password   bcrypt -> {CRYPT}
-internal/service    validation, hashing, id allocation, bootstrap
+internal/password   bcrypt -> {CRYPT}, password generator
+internal/service    validation, hashing, id allocation, activation links, bootstrap
 internal/server     sessions, CSRF, rate limit, JSON handlers, SPA serving
 web                 Svelte 5 SPA (Vite) + embed.go
 charts/weft         Helm chart (Kubernetes)

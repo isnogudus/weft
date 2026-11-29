@@ -1,6 +1,8 @@
 package server
 
 import (
+	"time"
+
 	"weft/internal/directory"
 	"weft/internal/service"
 )
@@ -57,6 +59,46 @@ type userDTO struct {
 	POSIX       *posixDTO         `json:"posix,omitempty"`
 	Mail        *mailDTO          `json:"mail,omitempty"`
 	Extra       map[string]string `json:"extra,omitempty"`
+}
+
+// activationDTO is a freshly issued activation link, minus the origin: the SPA
+// builds the URL (<origin>/activate#uid=...&token=...), since only the browser
+// knows the address weft is reached under. The token is not stored anywhere in
+// this form -- it is in this response or nowhere.
+type activationDTO struct {
+	Token   string    `json:"token"`
+	Expires time.Time `json:"expires"`
+}
+
+func toActivationDTO(a *service.Activation) *activationDTO {
+	if a == nil {
+		return nil
+	}
+	return &activationDTO{Token: a.Token, Expires: a.Expires.UTC()}
+}
+
+// createdUserDTO is the answer to POST /users: the user, plus whatever weft
+// issued because the request carried no password.
+type createdUserDTO struct {
+	userDTO
+	Activation *activationDTO `json:"activation,omitempty"`
+	Password   string         `json:"password,omitempty"`
+}
+
+// activateReq redeems an activation link.
+type activateReq struct {
+	UID   string `json:"uid"`
+	Token string `json:"token"`
+}
+
+// activatedDTO is the one place the generated password is ever shown.
+type activatedDTO struct {
+	UID      string `json:"uid"`
+	Password string `json:"password"`
+}
+
+type suggestedPasswordDTO struct {
+	Password string `json:"password"`
 }
 
 type groupDTO struct {
@@ -154,15 +196,29 @@ func (m *mailReq) toProfile() *directory.MailProfile {
 }
 
 type createUserReq struct {
-	UID         string            `json:"uid"`
-	CN          string            `json:"cn"`
-	SN          string            `json:"sn"`
-	GivenName   string            `json:"givenName"`
-	DisplayName string            `json:"displayName"`
-	Password    string            `json:"password"`
-	POSIX       *posixReq         `json:"posix"`
-	Mail        *mailReq          `json:"mail"`
-	Extra       map[string]string `json:"extra"`
+	UID         string `json:"uid"`
+	CN          string `json:"cn"`
+	SN          string `json:"sn"`
+	GivenName   string `json:"givenName"`
+	DisplayName string `json:"displayName"`
+	// Password is optional. Without it weft issues the credential itself: a
+	// generated password if GeneratePassword is set, otherwise an activation
+	// link (if activation_secret is configured; an error if not).
+	Password         string            `json:"password"`
+	GeneratePassword bool              `json:"generatePassword"`
+	POSIX            *posixReq         `json:"posix"`
+	Mail             *mailReq          `json:"mail"`
+	Extra            map[string]string `json:"extra"`
+}
+
+func (r createUserReq) toNewUser() service.NewUser {
+	return service.NewUser{
+		UID: r.UID, CN: r.CN, SN: r.SN,
+		GivenName: r.GivenName, DisplayName: r.DisplayName,
+		Password: r.Password, GeneratePassword: r.GeneratePassword,
+		POSIX: r.POSIX.toInput(), Mail: r.Mail.toProfile(),
+		Extra: r.Extra,
+	}
 }
 
 type updateUserReq struct {
@@ -191,13 +247,16 @@ type importReq struct {
 // importResultDTO reports the outcome of one row. Status is one of "created",
 // "exists" (uid taken, row skipped), "invalid" (validation failed, batch
 // continues), "error" (infrastructure failure; the rest of the chunk is
-// "skipped").
+// "skipped"). A created row without a password of its own carries what weft
+// issued instead: the activation link's token, or the generated password.
 type importResultDTO struct {
-	Row    int      `json:"row"`
-	UID    string   `json:"uid"`
-	Status string   `json:"status"`
-	Error  string   `json:"error,omitempty"`
-	User   *userDTO `json:"user,omitempty"`
+	Row        int            `json:"row"`
+	UID        string         `json:"uid"`
+	Status     string         `json:"status"`
+	Error      string         `json:"error,omitempty"`
+	User       *userDTO       `json:"user,omitempty"`
+	Activation *activationDTO `json:"activation,omitempty"`
+	Password   string         `json:"password,omitempty"`
 }
 
 type importRespDTO struct {
@@ -254,6 +313,11 @@ type metaDTO struct {
 	// AdminCanChangeOwnPassword gates "Mein Passwort" in the admin session
 	// (config: admin_can_change_own_password).
 	AdminCanChangeOwnPassword bool `json:"adminCanChangeOwnPassword"`
+	// ActivationEnabled tells the SPA that users can be created without a
+	// password (config: activation_secret); ActivationLinkTTLSeconds is how
+	// long a link then stays redeemable (config: activation_link_ttl).
+	ActivationEnabled        bool `json:"activationEnabled"`
+	ActivationLinkTTLSeconds int  `json:"activationLinkTtlSeconds"`
 }
 
 type userAttrDTO struct {

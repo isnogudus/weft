@@ -160,7 +160,28 @@ type Config struct {
 	// rate limit. Empty (default) ignores X-Forwarded-For entirely and keys on
 	// the TCP peer address, since any client can send that header.
 	TrustedProxies []string `toml:"trusted_proxies"`
+
+	// Activation links. With ActivationSecret set, a user can be created
+	// without a password: the admin gets a one-time link to pass on, and
+	// opening it makes weft generate the password and show it to the user
+	// once. The secret keys the HMAC that turns a link's token into the bind
+	// password weft stores (hashed) until then, so the link itself cannot be
+	// used to bind anywhere (see service/activation.go). It is the only thing
+	// weft keeps for this, and it is configuration, not state: changing it
+	// invalidates every link not yet redeemed, nothing else. Empty (default)
+	// turns the feature off.
+	ActivationSecret string `toml:"activation_secret"`
+	// ActivationLinkTTL is how long a link stays redeemable after it was
+	// issued.
+	ActivationLinkTTL Duration `toml:"activation_link_ttl"`
 }
+
+// MinActivationSecretLength is the shortest activation_secret weft accepts.
+// `openssl rand -base64 32` yields 44 characters.
+const MinActivationSecretLength = 32
+
+// ActivationEnabled reports whether activation links are available.
+func (c Config) ActivationEnabled() bool { return c.ActivationSecret != "" }
 
 // UserAttr defines one configurable extra user attribute (a [[user_attr]]
 // table). Attr is the LDAP attribute name; the labels are shown in the UI.
@@ -269,6 +290,7 @@ func Default() Config {
 		CookieSecure:      true,
 
 		AdminCanChangeOwnPassword: true,
+		ActivationLinkTTL:         Duration(7 * 24 * time.Hour),
 	}
 }
 
@@ -462,6 +484,22 @@ func (c Config) Validate() error {
 	}
 	if _, err := c.TrustedProxyPrefixes(); err != nil {
 		return err
+	}
+	return c.ValidateActivation()
+}
+
+// ValidateActivation checks the activation link settings. It is separate from
+// Validate because -dev mode, which skips Validate, relies on it too.
+func (c Config) ValidateActivation() error {
+	if !c.ActivationEnabled() {
+		return nil
+	}
+	if len(c.ActivationSecret) < MinActivationSecretLength {
+		return fmt.Errorf("config: activation_secret must be at least %d characters (generate one with: openssl rand -base64 32)",
+			MinActivationSecretLength)
+	}
+	if c.ActivationLinkTTL.D() <= 0 {
+		return fmt.Errorf("config: activation_link_ttl must be positive")
 	}
 	return nil
 }

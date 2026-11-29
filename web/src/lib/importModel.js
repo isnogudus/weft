@@ -335,7 +335,9 @@ export function validateRow(f, ctx, opts = {}) {
   return { level: Object.keys(errors).length ? 'invalid' : 'ok', errors }
 }
 
-// toRowPayload builds the importRowReq body for one validated row.
+// toRowPayload builds the importRowReq body for one validated row. A row
+// without a password of its own leaves the credential to the server: a
+// generated password with opts.generatePassword, otherwise an activation link.
 export function toRowPayload(f, index, opts) {
   const p = {
     row: index,
@@ -344,8 +346,9 @@ export function toRowPayload(f, index, opts) {
     sn: f.sn || '',
     givenName: f.givenName || '',
     displayName: f.displayName || '',
-    password: f.password,
+    password: f.password || '',
   }
+  if (!p.password && opts.generatePassword) p.generatePassword = true
   if (opts.posix) {
     p.posix = {
       uidNumber: f.uidNumber ? Number(f.uidNumber) : 0,
