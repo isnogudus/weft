@@ -7,6 +7,13 @@
   import Setup from './components/Setup.svelte'
   import AdminApp from './components/AdminApp.svelte'
   import SelfService from './components/SelfService.svelte'
+  import Activate from './components/Activate.svelte'
+  import { isActivationPath } from './lib/activation.js'
+
+  // An activation link opens the SPA at /activate (the server serves
+  // index.html for every non-API path). That page needs neither a session nor
+  // the directory status, so it is shown instead of the app, without booting.
+  const activating = isActivationPath(window.location.pathname)
 
   // The pre-login status answers reachability only: whether the base structure
   // exists is decided after login, on the authenticated connection (me.needsSetup),
@@ -44,10 +51,14 @@
     }
   }
 
-  onMount(boot)
+  onMount(() => {
+    if (!activating) boot()
+  })
 </script>
 
-{#if app.loading}
+{#if activating}
+  <Activate />
+{:else if app.loading}
   <div class="center-page"><p class="muted">{t('Lädt …')}</p></div>
 {:else if !app.reachable}
   <div class="center-page">

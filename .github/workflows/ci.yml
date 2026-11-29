@@ -78,6 +78,9 @@ jobs:
             adminDn: cn=admin,dc=example,dc=org
             caCert:
               secretName: ldap-ca
+            activation:
+              secretName: weft-activation
+              linkTtl: 72h
             extraEnv:
               WEFT_ADMIN_CAN_CHANGE_OWN_PASSWORD: false
             configToml: |

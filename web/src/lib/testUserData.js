@@ -60,8 +60,8 @@ const digits = (n) => String(Math.floor(Math.random() * 10 ** n)).padStart(n, '0
 // attributes actually configured (per userAttrs, from /api/meta) are filled;
 // everything else is left for the admin to edit in the review table.
 // mailDomain is optional -- blank skips mail entirely. password is optional --
-// blank leaves each row's password empty, so finalizeRows() in
-// ImportUsers.svelte generates a unique password per row as usual; a
+// blank leaves each row's password empty, so the server generates a unique
+// one per row during the import (test users never get activation links); a
 // non-blank value is used for every row instead (a uniform password for the
 // whole batch).
 export function generateTestUsers({ givenName, sn, start = 0, count = 20, mailDomain = '', password = '', userAttrs = [] }) {

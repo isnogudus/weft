@@ -1,5 +1,5 @@
 <script>
-  import { api } from '../lib/api.js'
+  import { api, suggestPassword } from '../lib/api.js'
   import { app } from '../lib/store.svelte.js'
   import { t, i18n, serverMsg } from '../lib/i18n.svelte.js'
   import { parseCSV, toCSV } from '../lib/csv.js'
@@ -7,7 +7,7 @@
     CORE_TARGETS, autoMap, buildContext, byteLen, detectHeaderRow,
     resolveUids, rowsToFields, toRowPayload, userHasAddress, validateRow,
   } from '../lib/importModel.js'
-  import { generatePassword } from '../lib/password-gen.js'
+  import { activationLink } from '../lib/activation.js'
   import { generateTestUsers } from '../lib/testUserData.js'
 
   let { onClose, onDone } = $props()
@@ -40,7 +40,17 @@
   let groups = $state([])
 
   // review/commit step
-  let rows = $state([]) // { index, f, password, check, result, attempted }
+  // rows: { index, f, password, check, result, attempted, link, issuedPassword, lost }
+  // password is the row's own (from the file or typed in the review); link and
+  // issuedPassword are what the server issued for a row without one.
+  let rows = $state([])
+  // What a row without a password gets. Imported people get an activation
+  // link when the server has links configured; synthetic test users always
+  // get a generated password (a link per load-test account helps nobody), and
+  // so does everyone when links are off.
+  const activationEnabled = !!meta?.activationEnabled
+  let testUsers = $state(false) // the rows under review came from the generator
+  const linkMode = $derived(activationEnabled && !testUsers)
   let committing = $state(false)
   let progress = $state(0)
   let existingUsers = []
@@ -50,15 +60,12 @@
   // mail-uniqueness checks for the batch when this is set.
   let allowDuplicateMail = $state(false)
 
-  // finalizeRows progress: an indeterminate "fetching" phase (paging through
-  // existing users), then a determinate "generating passwords" count.
+  // finalizeRows is busy paging through the existing users.
   let finalizing = $state(false)
-  let finalizePhase = $state('') // fetch | passwords
-  let finalizeDone = $state(0)
-  let finalizeTotal = $state(0)
 
   // done step
   let pwUrl = $state('')
+  let linkUrl = $state('')
 
   const attrLabel = (a) => (i18n.lang === 'de' ? a.labelDe : a.labelEn) || a.attr
   const optionLabel = (o) => (i18n.lang === 'de' ? o.labelDe : o.labelEn) || o.value
@@ -114,6 +121,7 @@
       return
     }
     allowDuplicateMail = false
+    testUsers = false
     const dataRows = rawRows.slice(headerRow + 1)
     await finalizeRows(rowsToFields(dataRows, mapping))
   }
@@ -141,6 +149,7 @@
       password = genPassword
     }
     allowDuplicateMail = true
+    testUsers = true
     await finalizeRows(generateTestUsers({
       givenName: genGivenName.trim(), sn: genSurname.trim(),
       start: Number(genStart) || 0, count: genCount,
@@ -165,13 +174,11 @@
   }
 
   // finalizeRows takes fields from either entry mode (parsed file or
-  // generated) and runs the shared uid-collision resolution, password
-  // generation and validation before showing the review table.
+  // generated) and runs the shared uid-collision resolution and validation
+  // before showing the review table. Rows without a password stay without
+  // one: the server issues their credential during the import.
   async function finalizeRows(fields) {
     finalizing = true
-    finalizePhase = 'fetch'
-    finalizeDone = 0
-    finalizeTotal = fields.length
     try {
       existingUsers = await fetchAllUsers()
       usersByUid = new Map(existingUsers.map((u) => [u.uid, u]))
@@ -179,19 +186,17 @@
       const resolved = resolveUids(fields, existingUsers)
       derivedCount = resolved.derived
       suffixCount = resolved.suffixed
-      finalizePhase = 'passwords'
-      rows = await Promise.all(fields.map(async (f, i) => {
-        const password = f.password || generatePassword()
-        finalizeDone++
-        return {
-          index: i,
-          f,
-          derived: derivedFlags[i],
-          password,
-          check: null,
-          result: null,
-          attempted: false,
-        }
+      rows = fields.map((f, i) => ({
+        index: i,
+        f,
+        derived: derivedFlags[i],
+        password: f.password || '',
+        check: null,
+        result: null,
+        attempted: false,
+        link: null,
+        issuedPassword: '',
+        lost: false,
       }))
       revalidate()
       step = 'review'
@@ -238,7 +243,7 @@
     error = ''
     progress = 0
     const todo = committable
-    const opts = { posix: withPosix, primaryGroup, userAttrs }
+    const opts = { posix: withPosix, primaryGroup, userAttrs, generatePassword: !linkMode }
     try {
       for (let i = 0; i < todo.length; i += CHUNK) {
         const chunk = todo.slice(i, i + CHUNK)
@@ -256,9 +261,20 @@
           const r = rows.find((x) => x.index === res.row)
           if (!r) continue
           // A row we sent (and pre-validated as free) that answers "exists" was
-          // created by an interrupted earlier attempt -- its password is ours.
-          if (res.status === 'exists' && r.attempted && r.check?.level === 'ok') r.result = 'created'
-          else r.result = res.status
+          // created by an interrupted earlier attempt. If it had a password of
+          // its own, that is the one in effect; if the server issued its
+          // credential, the answer carrying it is gone for good (r.lost).
+          if (res.status === 'exists' && r.attempted && r.check?.level === 'ok') {
+            r.result = 'created'
+            r.lost = !r.password && !r.link && !r.issuedPassword
+          } else {
+            r.result = res.status
+          }
+          if (res.status === 'created') {
+            r.link = res.activation || null
+            r.issuedPassword = res.password || ''
+            r.lost = false
+          }
           if (res.error) r.check = { level: 'invalid', errors: { server: serverMsg(res.error) } }
         }
         progress = Math.min(i + CHUNK, todo.length)
@@ -271,17 +287,48 @@
     }
   }
 
+  const withLink = $derived(created.filter((r) => r.link))
+  const withPassword = $derived(created.filter((r) => r.password || r.issuedPassword))
+  const lost = $derived(created.filter((r) => r.lost))
+
+  function csvUrl(old, table) {
+    if (old) URL.revokeObjectURL(old)
+    if (table.length < 2) return ''
+    return URL.createObjectURL(new Blob(['\ufeff' + toCSV(table)], { type: 'text/csv;charset=utf-8' }))
+  }
+
   function finish() {
-    if (created.length) {
-      const csv = '﻿' + toCSV([['uid', 'password'], ...created.map((r) => [r.f.uid, r.password])])
-      if (pwUrl) URL.revokeObjectURL(pwUrl)
-      pwUrl = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-    }
+    linkUrl = csvUrl(linkUrl, [
+      ['uid', 'link', 'expires'],
+      ...withLink.map((r) => [r.f.uid, activationLink(window.location.origin, r.f.uid, r.link.token), r.link.expires]),
+    ])
+    pwUrl = csvUrl(pwUrl, [
+      ['uid', 'password'],
+      ...withPassword.map((r) => [r.f.uid, r.password || r.issuedPassword]),
+    ])
     step = 'done'
+  }
+
+  async function suggestFor(r) {
+    try {
+      r.password = await suggestPassword()
+      revalidate()
+    } catch (err) {
+      error = err.message || t('Fehlgeschlagen.')
+    }
+  }
+
+  async function suggestUniform() {
+    try {
+      genPassword = await suggestPassword()
+    } catch (err) {
+      error = err.message || t('Fehlgeschlagen.')
+    }
   }
 
   function close() {
     if (pwUrl) URL.revokeObjectURL(pwUrl)
+    if (linkUrl) URL.revokeObjectURL(linkUrl)
     if (created.length) onDone?.()
     onClose()
   }
@@ -364,11 +411,7 @@
 
 {#snippet finalizingStatus()}
   {#if finalizing}
-    <p class="muted">
-      {finalizePhase === 'fetch'
-        ? t('Lade bestehende Benutzer …')
-        : t('Erzeuge Passwörter … {done}/{total}', { done: finalizeDone, total: finalizeTotal })}
-    </p>
+    <p class="muted">{t('Lade bestehende Benutzer …')}</p>
   {/if}
 {/snippet}
 
@@ -399,7 +442,7 @@
           <label><span>{t('Passwort')}</span>
             <span class="row" style="gap:0.4rem">
               <input type="text" bind:value={genPassword} style="flex:1" />
-              <button type="button" onclick={() => (genPassword = generatePassword())} title={t('Passwort vorschlagen')}>{t('Vorschlagen')}</button>
+              <button type="button" onclick={suggestUniform} title={t('Passwort vorschlagen')}>{t('Vorschlagen')}</button>
             </span>
           </label>
         {/if}
@@ -463,7 +506,9 @@
           conflict: conflicts.length,
           invalid: rows.filter((r) => r.check?.level === 'invalid').length,
         })}
-        {t('Passwörter wurden generiert, wo die Datei keine enthielt; alle Felder sind editierbar.')}
+        {linkMode
+          ? t('Zeilen ohne Passwort bekommen einen Aktivierungslink; alle Felder sind editierbar.')
+          : t('Für Zeilen ohne Passwort wird beim Import eines erzeugt; alle Felder sind editierbar.')}
         {#if derivedCount}
           {t('{n} uids wurden aus Vorname.Nachname abgeleitet.', { n: derivedCount })}
         {/if}
@@ -488,12 +533,12 @@
                 {#each shownTargets as tgt (tgt)}
                   <td>
                     {#if r.result === 'created'}
-                      {tgt === 'password' ? '••••' : tgt.startsWith('extra:') ? r.f.extra?.[tgt.slice(6)] ?? '' : r.f[tgt] ?? ''}
+                      {tgt === 'password' ? (r.link ? t('Aktivierungslink') : '••••') : tgt.startsWith('extra:') ? r.f.extra?.[tgt.slice(6)] ?? '' : r.f[tgt] ?? ''}
                     {:else if tgt === 'password'}
                       <span style="white-space:nowrap; display:inline-flex; gap:0.25rem">
-                        <input style="min-width:24ch" class:invalid={fieldError(r, 'password')} title={fieldError(r, 'password')} bind:value={r.password} oninput={revalidate} />
-                        <button type="button" title={t('Neues Passwort vorschlagen')}
-                          onclick={() => { r.password = generatePassword(); revalidate() }}>↻</button>
+                        <input style="min-width:24ch" class:invalid={fieldError(r, 'password')} title={fieldError(r, 'password')}
+                          placeholder={linkMode ? t('Aktivierungslink') : t('wird erzeugt')} bind:value={r.password} oninput={revalidate} />
+                        <button type="button" title={t('Passwort vorschlagen')} onclick={() => suggestFor(r)}>↻</button>
                       </span>
                     {:else if tgt === 'uid'}
                       <input style="min-width:14ch" class:suffixed={r.f.uidSuffixed} class:invalid={fieldError(r, 'uid')}
@@ -564,9 +609,22 @@
           created: created.length, skipped: conflicts.length, failed: failed.length,
         })}
       </p>
-      {#if created.length}
-        <p class="error">{t('Die generierten Passwörter sind NUR JETZT abrufbar und werden nirgends gespeichert.')}</p>
-        <p><a href={pwUrl} download="weft-passwoerter.csv"><button class="primary" type="button">{t('Passwörter als CSV herunterladen')}</button></a></p>
+      {#if linkUrl}
+        <p class="error">{t('Die Aktivierungslinks sind NUR JETZT abrufbar und werden nirgends gespeichert.')}</p>
+        <p><a href={linkUrl} download="weft-aktivierungslinks.csv"><button class="primary" type="button">{t('Aktivierungslinks als CSV herunterladen ({n})', { n: withLink.length })}</button></a></p>
+        <p class="muted">{t('Jeder Link zeigt beim Öffnen einmalig ein neues Passwort an und ist danach verbraucht. Anmelden kann man sich mit einem Link nicht.')}</p>
+      {/if}
+      {#if pwUrl}
+        <p class="error">{t('Die Passwörter sind NUR JETZT abrufbar und werden nirgends gespeichert.')}</p>
+        <p><a href={pwUrl} download="weft-passwoerter.csv"><button class="primary" type="button">{t('Passwörter als CSV herunterladen ({n})', { n: withPassword.length })}</button></a></p>
+      {/if}
+      {#if lost.length}
+        <p class="error">
+          {linkMode
+            ? t('{n} Benutzer wurden angelegt, aber die Antwort mit ihrem Aktivierungslink ging verloren. Bitte in den Benutzerdetails einen neuen Link erzeugen:', { n: lost.length })
+            : t('{n} Benutzer wurden angelegt, aber die Antwort mit ihrem Passwort ging verloren. Bitte das Passwort neu setzen:', { n: lost.length })}
+          {lost.map((r) => r.f.uid).join(', ')}
+        </p>
       {/if}
       {#if failed.length}
         <p class="muted">{t('Fehlgeschlagene Zeilen können nach Korrektur erneut importiert werden.')}</p>

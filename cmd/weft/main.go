@@ -110,8 +110,12 @@ func runSingle(cfg config.Config, dev bool, devRootpw string, assets fs.FS) erro
 		if _, err := cfg.TrustedProxyPrefixes(); err != nil {
 			return err
 		}
+		if err := cfg.ValidateActivation(); err != nil {
+			return err
+		}
 		dir = fake.New(devRootpw, cfg.UIDRange(), cfg.GIDRange())
 		applog.Infof("DEV MODE: in-memory fake directory, admin uid=%q password=%q", cfg.AdminUID, devRootpw)
+		logActivation(cfg)
 	} else {
 		if err := cfg.Validate(); err != nil {
 			return err
@@ -344,6 +348,7 @@ func logStartup(cfg config.Config) {
 			cfg.AdminBindDN())
 		applog.Warnf("the setup wizard runs inside an admin session, so with allow_admin=false it is unreachable -- create the base structure manually (or enable admin login once) before users can sign in")
 	}
+	logActivation(cfg)
 	if !cfg.IsLDAPI() {
 		if cfg.InsecureSkipVerify {
 			applog.Warnf("insecure_skip_verify is enabled -- TLS certificates are not validated")
@@ -354,10 +359,30 @@ func logStartup(cfg config.Config) {
 	}
 }
 
+// logActivation says whether users can be created with an activation link. The
+// secret itself is never logged.
+func logActivation(cfg config.Config) {
+	if cfg.ActivationEnabled() {
+		applog.Infof("activation links: ENABLED -- users can be created without a password; links stay valid for %s",
+			cfg.ActivationLinkTTL.D())
+	} else {
+		applog.Infof("activation links: DISABLED (no activation_secret) -- creating a user requires a password")
+	}
+}
+
+// devActivationSecret keys activation links in -dev mode when none is
+// configured, so the flow can be tried without any setup. It is public, which
+// is fine for a directory that lives in memory and is gone on restart -- and
+// the reason it is never used outside -dev.
+const devActivationSecret = "weft-dev-mode-activation-secret-not-for-production"
+
 // devDefaults fills the minimum config needed for -dev mode.
 func devDefaults(cfg config.Config) config.Config {
 	if cfg.BaseDN == "" {
 		cfg.BaseDN = "dc=example,dc=org"
+	}
+	if cfg.ActivationSecret == "" {
+		cfg.ActivationSecret = devActivationSecret
 	}
 	cfg.CookieSecure = false // local http
 	return cfg

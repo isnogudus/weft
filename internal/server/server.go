@@ -25,6 +25,7 @@ type Server struct {
 	svc      *service.Service
 	sessions *sessionStore
 	login    *rateLimiter
+	activate *rateLimiter   // separate from login, so neither uses up the other's quota
 	proxies  []netip.Prefix // trusted reverse proxies, see clientIP
 	static   fs.FS
 	handler  http.Handler
@@ -50,6 +51,7 @@ func New(cfg config.Config, dir directory.Directory, staticFS fs.FS) *Server {
 		svc:      service.New(cfg),
 		sessions: newSessionStore(cfg.SessionTimeout.D()),
 		login:    newRateLimiter(5, time.Minute),
+		activate: newRateLimiter(5, time.Minute),
 		proxies:  proxies,
 		static:   staticFS,
 
@@ -87,6 +89,9 @@ func (s *Server) routes() http.Handler {
 		api.Post("/logout", s.handleLogout)
 		api.Get("/healthz", s.handleHealth)
 		api.Get("/setup/status", s.handleSetupStatus)
+		// Redeeming an activation link needs no session: the token is the
+		// proof, and the user writes their own userPassword.
+		api.Post("/activate", s.handleActivate)
 
 		// Authenticated endpoints.
 		api.Group(func(a chi.Router) {
@@ -110,8 +115,11 @@ func (s *Server) routes() http.Handler {
 				adm.Put("/users/{uid}", s.handleUpdateUser)
 				adm.Delete("/users/{uid}", s.handleDeleteUser)
 				adm.Post("/users/{uid}/password", s.handleResetPassword)
+				adm.Post("/users/{uid}/activation", s.handleIssueActivation)
 				adm.Post("/users/{uid}/rename", s.handleRenameUser)
 				adm.Get("/users/{uid}/groups", s.handleUserGroups)
+
+				adm.Get("/password/suggest", s.handleSuggestPassword)
 
 				adm.Get("/groups", s.handleListGroups)
 				adm.Post("/groups", s.handleCreateGroup)

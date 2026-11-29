@@ -1,9 +1,12 @@
 # Concept: generator-format passwords and activation links
 
-Status: 2026-10-09, based on weft 0.5.0. Draft. The password format from
-part 1 has been implemented in the frontend since 0.4.0; the activation link
-has not. Second revision: the link is no longer a bind password (see "Why a
-secret is needed").
+Status: stage 1 is implemented (unreleased, after weft 0.5.0); stage 2, the
+marker for pending activations, is not. The password format from part 1 has
+been in place since 0.4.0 and moved from the frontend to the server with the
+activation link. Second revision of the design: the link is not a bind
+password (see "Why a secret is needed"). Where this text and the code
+disagree, the code and the README's "Activation links" section are right;
+deviations are listed under "As implemented" at the end.
 
 ## Goal
 
@@ -396,3 +399,36 @@ needed); no LDAP server is required for development.
 - Links are valid for 7 days.
 - Test users keep getting passwords, not links.
 - Stage 2 comes later.
+
+## As implemented
+
+Differences between the text above and the code:
+
+- `POST /api/users` answers with the user object as before, with `activation`
+  (or `password`) as an additional field, rather than a `{user, activation}`
+  wrapper.
+- The activation rate limit is reset by a successful activation, like the
+  login limit, so many people behind one address can activate in the same
+  minute.
+- Besides the admin uid, a uid outside weft's naming rules gets no link:
+  `Activate` only accepts names weft itself would create, which also pins the
+  uid to the one spelling that went into the derivation.
+- An import row whose answer was lost (connection dropped after the server
+  created the user) has no recoverable link or generated password; the wizard
+  lists such users so the admin can issue a new link or reset the password.
+- `/api/activate` answers `404` on a server without `activation_secret`, and
+  the activation page says so instead of calling the link invalid.
+- After a successful activation the page removes the token from the address
+  bar and the history entry.
+- Responses carrying a token or a password are sent with
+  `Cache-Control: no-store`.
+- The random part of the token is 32 characters from `[0-9A-Za-z]` (about 190
+  bits) instead of base64url. The token is the end of the link, and mail
+  clients, messengers and Markdown renderers that turn a URL in running text
+  into a link commonly leave trailing punctuation out of it, some including
+  `_` and `-`. A base64url token ends in one of those two in one of 32 links.
+- The activation page checks the token's shape before offering the button. A
+  link that lost characters on its way is reported as incomplete ("copy it
+  again") without a request, instead of the server's "invalid or already
+  used", which would send the user off to ask for a new link although theirs
+  still works.

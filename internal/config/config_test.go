@@ -1,6 +1,10 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"time"
+)
 
 func validBase() Config {
 	c := Default()
@@ -277,5 +281,54 @@ func TestTrustedProxiesEnv(t *testing.T) {
 	}
 	if len(c.TrustedProxies) != 2 || c.TrustedProxies[0] != "10.0.0.0/8" || c.TrustedProxies[1] != "192.0.2.10" {
 		t.Fatalf("WEFT_TRUSTED_PROXIES parsed as %q", c.TrustedProxies)
+	}
+}
+
+func TestActivation(t *testing.T) {
+	c := validBase()
+	if c.ActivationEnabled() {
+		t.Fatal("activation must be off without a secret")
+	}
+	if got := c.ActivationLinkTTL.D(); got != 7*24*time.Hour {
+		t.Fatalf("default activation_link_ttl = %v, want 168h", got)
+	}
+
+	c.ActivationSecret = strings.Repeat("k", MinActivationSecretLength-1)
+	if err := c.Validate(); err == nil {
+		t.Fatal("a short activation_secret should fail")
+	}
+	c.ActivationSecret = strings.Repeat("k", MinActivationSecretLength)
+	if err := c.Validate(); err != nil {
+		t.Fatalf("a %d-character secret should pass: %v", MinActivationSecretLength, err)
+	}
+	if !c.ActivationEnabled() {
+		t.Fatal("activation must be on with a secret")
+	}
+
+	c.ActivationLinkTTL = 0
+	if err := c.Validate(); err == nil {
+		t.Fatal("activation_link_ttl = 0 should fail")
+	}
+	// The TTL is irrelevant, and so unchecked, while the feature is off.
+	c.ActivationSecret = ""
+	if err := c.Validate(); err != nil {
+		t.Fatalf("ttl without a secret should not matter: %v", err)
+	}
+}
+
+func TestActivationEnv(t *testing.T) {
+	t.Setenv("WEFT_ACTIVATION_SECRET", strings.Repeat("s", 40))
+	t.Setenv("WEFT_ACTIVATION_LINK_TTL", "48h")
+	c, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.ActivationSecret != strings.Repeat("s", 40) || c.ActivationLinkTTL.D() != 48*time.Hour {
+		t.Fatalf("env not applied: ttl=%v", c.ActivationLinkTTL.D())
+	}
+
+	t.Setenv("WEFT_ACTIVATION_LINK_TTL", "soon")
+	if _, err := Load(""); err == nil {
+		t.Fatal("a malformed WEFT_ACTIVATION_LINK_TTL should fail")
 	}
 }

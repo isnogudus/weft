@@ -50,6 +50,14 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "weft.fullname" . }}
+          {{- with $w.activation.secretName }}
+          env:
+            - name: WEFT_ACTIVATION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: {{ $w.activation.key | quote }}
+          {{- end }}
           ports:
             - name: http
               containerPort: 8080
