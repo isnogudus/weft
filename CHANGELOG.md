@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.6.0] - 2026-11-29
 
 Upgrading from 0.5.0: no configuration change is required, and nothing in the
 directory has to be touched. Activation links stay off until
@@ -273,7 +273,8 @@ First public release.
 - Docs and OpenBSD operational examples: `weft.toml`, `ldapd.conf` (schema +
   ACLs), `rc.d` service, `relayd` TLS termination.
 
-[Unreleased]: https://github.com/isnogudus/weft/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/isnogudus/weft/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/isnogudus/weft/releases/tag/v0.6.0
 [0.5.0]: https://github.com/isnogudus/weft/releases/tag/v0.5.0
 [0.4.0]: https://github.com/isnogudus/weft/releases/tag/v0.4.0
 [0.3.0]: https://github.com/isnogudus/weft/releases/tag/v0.3.0
