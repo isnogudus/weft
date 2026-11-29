@@ -1,6 +1,6 @@
 # Concept: generator-format passwords and activation links
 
-Status: stage 1 is implemented (unreleased, after weft 0.5.0); stage 2, the
+Status: stage 1 is implemented and released with weft 0.6.0; stage 2, the
 marker for pending activations, is not. The password format from part 1 has
 been in place since 0.4.0 and moved from the frontend to the server with the
 activation link. Second revision of the design: the link is not a bind
