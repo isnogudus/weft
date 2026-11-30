@@ -33,6 +33,8 @@ identifiers and API are English.
   password and shows it to the user once. The link cannot be used to log in
   anywhere, the admin never learns the password, and weft still keeps no
   state and no service account — see [Activation links](#activation-links).
+  With `activation_marker_attr` the user list shows who has not activated
+  yet.
 - **Bulk import.** Upload a CSV, Excel (.xlsx) or Apple Numbers user list, map
   its columns, review/edit every row in the browser, then create the users.
   Files are parsed client-side. Rows without a password get an activation link
@@ -44,7 +46,11 @@ identifiers and API are English.
   reading a file, optionally with one uniform password for the whole batch —
   for load-testing/demo data. Generated rows may share a mail address (several
   test logins for one real developer/tester); the reviewer only treats a
-  duplicate mail as an error for actual file imports.
+  duplicate mail as an error for actual file imports. The same switch adds a
+  "fill in test data" button to the dialog for a single new user. With
+  `test_user_mail_domain` test users get a mail address in the test domain
+  of their state (`anna.mueller@bayern.<domain>`), so those domains have to
+  exist if the mail is meant to arrive.
 - **Configurable attributes.** `[[user_attr]]` entries in `weft.toml` add
   further single-valued attributes (telephoneNumber, ou, st, …) to the forms,
   the API and the import — e.g. everything a Matrix user-directory sync reads.
@@ -76,7 +82,9 @@ ldapd can enforce honestly:
   instead of changing it. To hide the option altogether, set
   `admin_can_change_own_password = false`.
 - **Everyone else = self-service only.** They may view their own profile/groups
-  and change their own password (`by self` write, restricted to `userPassword`).
+  and change their own password (`by self` write, restricted to `userPassword`
+  — plus the one attribute named by `activation_marker_attr`, if you use
+  [pending activations](#pending-activations)).
 
 weft applies the **same model to OpenLDAP**: one admin DN (the `rootdn`),
 self-service for everyone else. OpenLDAP could express more (group-based ACLs,
@@ -141,6 +149,14 @@ dc=example,dc=org
   `memberUid` entries. weft merges both for the effective view.
 - **uid/gid numbers** are auto-allocated (smallest free in the configured range,
   serialised by an app-side lock) and can be overridden by the admin.
+- **Renaming a user** ("Rename" in the user details) changes the uid and with
+  it the DN, and moves the `memberUid` entries along. Password, `uidNumber`
+  and `homeDirectory` stay as they are. Be careful with it: an application
+  that keys its accounts on the uid or the DN sees one account deleted and
+  another created, so a mailbox, files or permissions tied to the old name
+  do not move along. On ldapd the entry really is a new one (see
+  [Verified ldapd facts](#verified-ldapd-facts)); on OpenLDAP the entry and
+  its `entryUUID` are kept, which helps applications that key on that.
 
 ### Naming users by cn instead of uid
 
@@ -276,13 +292,15 @@ examples do for the `[[user_attr]]` tables).
 | **Extra user attributes** | | | |
 | `[[user_attr]]` | — | — | table per attribute: `attr`, `label_de`, `label_en`, `required`, optional `[[user_attr.options]]` (`value`, `label_de`, `label_en`) for a fixed value set |
 | `user_extra_classes` | — | — | auxiliary objectClasses needed by those attributes |
-| `enable_test_user_generator` | `false` | `WEFT_TEST_USER_GENERATOR` | offer synthetic test users in the import wizard |
+| `enable_test_user_generator` | `false` | `WEFT_TEST_USER_GENERATOR` | offer synthetic test users in the import wizard, and a "fill in test data" button for a single new user |
+| `test_user_mail_domain` | *(empty)* | `WEFT_TEST_USER_MAIL_DOMAIN` | parent of the test users' mail domains, one per German state: `anna.mueller@bayern.<domain>`; empty = no mail address |
 | **Passwords** | | | |
 | `bcrypt_cost` | `12` | `WEFT_BCRYPT_COST` | cost of the `{CRYPT}$2b$` hash weft writes |
 | `max_password_length` | `72` | — | bcrypt truncates beyond 72 bytes |
 | **Activation links** | | | |
 | `activation_secret` | *(empty = off)* | `WEFT_ACTIVATION_SECRET` | HMAC key for [activation links](#activation-links), at least 32 characters; changing it invalidates every link not yet redeemed |
 | `activation_link_ttl` | `168h` | `WEFT_ACTIVATION_LINK_TTL` | how long a link stays redeemable after it was issued |
+| `activation_marker_attr` | *(empty = off)* | `WEFT_ACTIVATION_MARKER_ATTR` | LDAP attribute in which weft notes an outstanding link, so the user list can show [who has not activated yet](#pending-activations); needs a `by self` write rule for that attribute |
 | **Sandbox (Unix; no-op elsewhere)** | | | |
 | `sandbox` | `true` | `WEFT_SANDBOX` | master switch for pledge/unveil + privsep confinement |
 | `chroot` | `/var/empty` | `WEFT_CHROOT` | worker chroot when started as root; empty disables |
@@ -301,8 +319,9 @@ examples do for the `[[user_attr]]` tables).
 `-dev` runs against an in-memory fake directory with no LDAP server at all
 (admin password from `-dev-rootpw`, default `rootpw`); it is for development,
 never for a deployment. Activation links are on in `-dev` with a fixed,
-public key unless `activation_secret` is set, so the flow can be tried without
-any setup.
+public key unless `activation_secret` is set, and pending activations are
+marked (in `businessCategory` unless `activation_marker_attr` is set), so the
+flow can be tried without any setup.
 
 For a same-host deployment, point `ldap_url` at ldapd's Unix socket —
 `ldap_url = "ldapi:///var/run/ldapi"` (with `listen on "/var/run/ldapi"` in
@@ -420,6 +439,8 @@ cluster expects:
   `weft.activation.key` says otherwise); the chart never takes the key as a
   plain value. Create it once with
   `kubectl create secret generic weft-activation --from-literal=secret="$(openssl rand -base64 32)"`.
+  `weft.activation.markerAttr` sets
+  [`activation_marker_attr`](#pending-activations).
 - **Ingress.** Optional (`ingress.enabled`); terminate TLS there, since
   `cookie_secure` stays on. Set `weft.trustedProxies` to the Ingress
   controller's pod CIDR (e.g. `["10.244.0.0/16"]`), or the login rate limit
@@ -489,6 +510,72 @@ link         = https://<weft>/activate#uid=<uid>&token=<token>
   get the same answer; activation attempts are rate-limited per client IP,
   separately from logins.
 
+### Pending activations
+
+A pending account and an activated one look the same in the directory: both
+hold a password hash. So that the user list can show who has not activated
+yet — the first question after importing thirty people — weft can note an
+outstanding link in the user's entry:
+
+```toml
+activation_marker_attr = "businessCategory"
+```
+
+```
+businessCategory: weft-activation:2026-12-06T00:00:00Z
+```
+
+The value is the link's expiry and nothing else: no token, no part of the
+link. Reading it tells only that the account has not been activated. With
+the option set, the user list marks such users ("not activated" / "link
+expired"), counts them, and can show only them; the user details say until
+when the link is valid.
+
+- **Written** by the admin when a link is issued, on creation, import or
+  "Create activation link".
+- **Removed** by the user, in the same modify that sets their password on
+  activation, and by the admin when a password is set through weft. A new
+  link replaces it.
+- **Display only.** Whether a link works is decided by `userPassword` and the
+  link's own expiry. The marker never is consulted for that.
+
+Pick an attribute that the user entries' object classes allow (with weft's
+`inetOrgPerson` entries e.g. `businessCategory` or `employeeType`), that
+takes more than one value if anything else is stored in it — weft only ever
+touches its own `weft-activation:` value — and that no other service uses or
+displays. It must not be one weft manages itself or a `[[user_attr]]`.
+
+**The directory needs one more rule**: users must be able to write that
+attribute in their own entry, next to `userPassword`.
+
+ldapd (`ldapd.conf`, inside the namespace):
+
+```
+allow write access to subtree "ou=people,dc=example,dc=org" attribute businessCategory by self
+```
+
+OpenLDAP (before the catch-all `to *` rule):
+
+```
+olcAccess: {1}to attrs=businessCategory
+  by self write
+  by users read
+  by * none
+```
+
+Without the rule activation still works: weft sets the password alone, logs
+a warning naming the attribute, and the marker stays behind until the admin
+sets a password or issues a new link. The same happens — without a warning —
+if users can write the attribute but not read it. The rule lets a user put
+anything into that one attribute of their own entry, which is why it should
+be one nothing else relies on.
+
+The marker follows what goes through weft. A password set with another tool
+(`ldappasswd`, `ldapmodify`) kills the link but leaves the marker, so the
+account keeps showing as not activated until it is touched in weft. Links
+issued before the option was set, or by weft 0.6.0, carry no marker and are
+not shown; they keep working.
+
 ### Operating notes
 
 - **The key is configuration, not state.** Nothing grows, nothing needs a
@@ -502,10 +589,19 @@ link         = https://<weft>/activate#uid=<uid>&token=<token>
   internal hostname or a port-forward.
 - Behind a reverse proxy set `trusted_proxies`, or all clients share one
   activation rate-limit bucket.
-- weft cannot list who has not activated yet (that would need a marker in the
-  entry; see the [concept](docs/activation-link-concept.md), stage 2). An
-  expired, unredeemed link leaves a locked account behind until the admin
-  issues a new link, sets a password or deletes the user.
+- An expired, unredeemed link leaves a locked account behind until the admin
+  issues a new link, sets a password or deletes the user. weft does not clean
+  such accounts up by itself; with
+  [`activation_marker_attr`](#pending-activations) the user list shows them
+  as "link expired". Expiry is weft's decision: the directory still holds the
+  hash of the link's bind password, which only someone with both the link and
+  `activation_secret` could compute. Issuing a new link, setting a password
+  or changing the secret makes the old link worthless for good.
+- **Renaming a user invalidates their outstanding link**, because the uid is
+  part of what the link's bind password is derived from. With
+  `activation_marker_attr` weft knows about the link and issues a new one for
+  the new uid, which the rename dialog shows. Without it weft cannot know:
+  the dialog says so beforehand, and the admin has to issue a new link.
 - The admin uid gets no activation link, and neither does a uid outside
   weft's own naming rules.
 
@@ -751,7 +847,10 @@ when the request set `generatePassword: true`. Without `activation_secret`, a
 request with neither is a 400, as before. Neither value is stored in the
 clear; it is in that response or nowhere. `POST /users/{uid}/activation`
 issues a new link for an existing user (`{ token, expires }`) and invalidates
-the current password. The link is `<origin>/activate#uid=<uid>&token=<token>`;
+the current password. `POST /users/{uid}/rename` (`{ newUid }`) answers
+`{ ok, activation }` with a replacement when the rename invalidated an
+outstanding link weft knew of, or `{ ok, activationLost: true }` when it
+could not issue one. The link is `<origin>/activate#uid=<uid>&token=<token>`;
 building it is the client's job, since only the browser knows weft's public
 address.
 
@@ -762,6 +861,9 @@ without `activation_secret`.
 
 `GET /users` supports `q` (search term), `page` (1-based, default 1) and
 `pageSize` (default 25, max 200), returning `{ users, total, page, pageSize }`.
+With `activation_marker_attr`, a user whose activation link is outstanding
+carries `pendingActivation: { expires, expired }`, `pending=1` narrows the
+list to those users, and `GET /meta` says `activationMarker: true`.
 LDAP has no offset-based pagination, so the term-filtered result set is
 fetched and sorted in full on every request; only the requested page is sent
 to the browser (see `internal/directory/ldapclient.ListUsers`).

@@ -12,6 +12,7 @@ package directory
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 // Sentinel errors. Implementations wrap these so callers can use errors.Is.
@@ -77,7 +78,9 @@ type Conn interface {
 	ListUsers(ctx context.Context, term string) ([]User, error)
 	GetUser(ctx context.Context, uid string) (*User, error)
 	// CreateUser adds the user with the given pre-hashed userPassword value
-	// (e.g. "{CRYPT}$2b$..."). hashedPassword must not be empty.
+	// (e.g. "{CRYPT}$2b$..."). hashedPassword must not be empty. A non-zero
+	// u.ActivationExpires is noted in the entry as its activation marker, if
+	// marking is configured.
 	CreateUser(ctx context.Context, u User, hashedPassword string) error
 	UpdateUser(ctx context.Context, u User) error
 	DeleteUser(ctx context.Context, uid string) error
@@ -85,7 +88,17 @@ type Conn interface {
 	// SetPassword sets userPassword to the given pre-hashed value (e.g.
 	// "{CRYPT}$2b$...."). weft always hashes client-side; the directory never
 	// hashes on write (see Conn on reading hashes back).
+	//
+	// A password ends a pending activation, so the entry's activation marker
+	// is removed in the same modify. For a user writing their own entry that
+	// takes write access to the marker attribute; where the directory refuses
+	// it, the password is still set and the marker stays behind (logged).
 	SetPassword(ctx context.Context, uid, hashedPassword string) error
+	// SetActivation puts an existing user into the pending state: userPassword
+	// becomes the given pre-hashed value -- the hash of the bind password
+	// derived from an activation link -- and the entry's activation marker
+	// notes expires, if marking is configured.
+	SetActivation(ctx context.Context, uid, hashedPassword string, expires time.Time) error
 	// SetAdminPassword sets userPassword on the configured admin DN itself.
 	// That only works when admin_dn names a real entry; a synthetic rootdn
 	// (password in ldapd.conf / olcRootPW) has none and yields ErrNotFound.

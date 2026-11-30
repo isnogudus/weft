@@ -1,5 +1,7 @@
 package directory
 
+import "time"
+
 // Domain model for weft. These types are deliberately decoupled from any LDAP
 // schema detail; the directory implementation maps them to ldapd objectClasses
 // and attributes. See README for the concrete attribute mapping.
@@ -22,6 +24,14 @@ type User struct {
 	// (config.UserAttrs), keyed by LDAP attribute name. Only single-valued
 	// string attributes are supported; absent/empty values are omitted.
 	Extra map[string]string
+
+	// ActivationExpires is set while the directory records an outstanding
+	// activation link for the user (see ActivationMarker): the moment that
+	// link stops being redeemable, which may already have passed. Zero means
+	// no marker -- activated, never pending, or marking is not configured.
+	// It is read back from the entry; CreateUser writes it, UpdateUser leaves
+	// the marker alone whatever this field says.
+	ActivationExpires time.Time
 }
 
 // HasPOSIX reports whether the user carries a POSIX profile.

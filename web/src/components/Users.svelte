@@ -1,9 +1,11 @@
 <script>
   import { api } from '../lib/api.js'
   import { app } from '../lib/store.svelte.js'
-  import { t } from '../lib/i18n.svelte.js'
+  import { i18n, t } from '../lib/i18n.svelte.js'
+  import { formatExpiry } from '../lib/activation.js'
   import UserEditor from './UserEditor.svelte'
   import UserDetail from './UserDetail.svelte'
+  import RenameUser from './RenameUser.svelte'
   import ResetPassword from './ResetPassword.svelte'
   import UserGroups from './UserGroups.svelte'
   import ImportUsers from './ImportUsers.svelte'
@@ -21,8 +23,15 @@
   // search term (which narrows `total` above to just the matches).
   let grandTotal = $state(0)
 
+  // With activation_marker_attr set, the directory notes which users have an
+  // activation link outstanding; the list marks them and can show only them.
+  const markerEnabled = !!app.meta?.activationMarker
+  let pendingOnly = $state(false)
+  let pendingTotal = $state(0)
+
   let editing = $state(null)   // user object or {} for new
   let detail = $state(null)    // user object (read-only view)
+  let renaming = $state(null)  // user object
   let resetting = $state(null) // uid
   let viewing = $state(null)   // uid (groups modal)
   let importing = $state(false)
@@ -36,6 +45,7 @@
     try {
       const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
       if (term) params.set('q', term)
+      if (pendingOnly) params.set('pending', '1')
       const resp = await api.get('/users?' + params)
       users = resp.users
       total = resp.total
@@ -53,15 +63,21 @@
   }
 
   function search() { page = 1; load() }
+  function togglePending(on) { pendingOnly = on; page = 1; load() }
   function goToPage(n) { page = Math.min(Math.max(1, n), totalPages); load() }
   function changePageSize(n) { pageSize = n; page = 1; load() }
 
   // Independent of the (possibly search-filtered) paginated list; refreshed
   // whenever the user count could have changed.
   async function loadGrandTotal() {
-    try { grandTotal = (await api.get('/users?pageSize=1')).total }
-    catch { /* shown total just stays stale; the main list surfaces errors */ }
+    try {
+      grandTotal = (await api.get('/users?pageSize=1')).total
+      if (markerEnabled) pendingTotal = (await api.get('/users?pageSize=1&pending=1')).total
+    } catch { /* shown totals just stay stale; the main list surfaces errors */ }
   }
+
+  // A password set or a link issued changes who counts as not activated.
+  function reload() { load(); loadGrandTotal() }
 
   async function remove(u) {
     if (!confirm(t('Benutzer "{uid}" wirklich löschen?', { uid: u.uid }))) return
@@ -69,14 +85,21 @@
     catch (e) { error = e.message }
   }
 
-  function onSaved() { editing = null; load(); loadGrandTotal() }
+  function onSaved() { editing = null; reload() }
 
-  $effect(() => { load(); loadGrandTotal() })
+  $effect(() => { reload() })
 </script>
 
-<p class="muted" style="margin:0 0 0.5rem">{t('Insgesamt {n} Benutzer', { n: grandTotal })}</p>
+<p class="muted" style="margin:0 0 0.5rem">
+  {t('Insgesamt {n} Benutzer', { n: grandTotal })}{#if markerEnabled && pendingTotal > 0}, {t('davon {n} noch nicht aktiviert', { n: pendingTotal })}{/if}
+</p>
 <div class="spread" style="margin-bottom:1rem">
-  <input placeholder={t('Suche (uid, Name) …')} bind:value={term} onkeydown={(e) => e.key === 'Enter' && search()} style="max-width:280px" />
+  <div class="row">
+    <input placeholder={t('Suche (uid, Name) …')} bind:value={term} onkeydown={(e) => e.key === 'Enter' && search()} style="max-width:280px" />
+    {#if markerEnabled}
+      <label style="margin:0; white-space:nowrap"><input type="checkbox" checked={pendingOnly} onchange={(e) => togglePending(e.target.checked)} style="width:auto" /> {t('Nur nicht aktivierte')}</label>
+    {/if}
+  </div>
   <div class="row">
     <button onclick={() => (importing = true)}>{t('Importieren')}</button>
     <button class="primary" onclick={() => (editing = {})}>{t('Neuer Benutzer')}</button>
@@ -89,7 +112,7 @@
   {#if loading}
     <p class="muted">{t('Lädt …')}</p>
   {:else if users.length === 0}
-    <p class="muted">{t('Keine Benutzer.')}</p>
+    <p class="muted">{pendingOnly ? t('Alle Benutzer sind aktiviert.') : t('Keine Benutzer.')}</p>
   {:else}
     <table>
       <thead>
@@ -98,7 +121,15 @@
       <tbody>
         {#each users as u (u.uid)}
           <tr class="clickable" onclick={() => (detail = u)} title={t('Details anzeigen')}>
-            <td><strong>{u.uid}</strong></td>
+            <td>
+              <strong>{u.uid}</strong>
+              {#if u.pendingActivation}
+                <span class="tag" class:expired={u.pendingActivation.expired}
+                  title={t(u.pendingActivation.expired ? 'Link abgelaufen am {date}' : 'Link gültig bis {date}', { date: formatExpiry(u.pendingActivation.expires, i18n.lang) })}>
+                  {u.pendingActivation.expired ? t('Link abgelaufen') : t('Nicht aktiviert')}
+                </span>
+              {/if}
+            </td>
             {#if !idAttrIsCN}<td>{u.cn}</td>{/if}
             <td>{u.posix ? `${u.posix.uidNumber}/${u.posix.gidNumber}` : '—'}</td>
             <td>
@@ -138,17 +169,26 @@
   <UserDetail
     user={detail}
     onClose={() => (detail = null)}
-    onEdit={(u) => { detail = null; editing = u }} />
+    onChanged={reload}
+    onEdit={(u) => { detail = null; editing = u }}
+    onRename={(u) => { detail = null; renaming = u }} />
+{/if}
+{#if renaming}
+  <RenameUser user={renaming} onClose={() => (renaming = null)} onDone={() => { renaming = null; reload() }} />
 {/if}
 {#if editing}
   <UserEditor user={editing} onClose={() => (editing = null)} onSaved={onSaved} />
 {/if}
 {#if resetting}
-  <ResetPassword uid={resetting} onClose={() => (resetting = null)} />
+  <ResetPassword uid={resetting} onClose={() => { resetting = null; if (markerEnabled) reload() }} />
 {/if}
 {#if viewing}
   <UserGroups uid={viewing} onClose={() => (viewing = null)} />
 {/if}
 {#if importing}
-  <ImportUsers onClose={() => (importing = false)} onDone={() => { load(); loadGrandTotal() }} />
+  <ImportUsers onClose={() => (importing = false)} onDone={reload} />
 {/if}
+
+<style>
+  .tag.expired { background: #fbeceb; color: var(--danger); }
+</style>

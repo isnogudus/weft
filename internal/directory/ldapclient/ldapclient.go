@@ -27,6 +27,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -332,6 +333,9 @@ func (c *conn) userSearchAttrs() []string {
 	for _, ua := range c.d.cfg.UserAttrs {
 		a = append(a, ua.Attr)
 	}
+	if c.d.cfg.ActivationMarkerEnabled() {
+		a = append(a, c.d.cfg.ActivationMarkerAttr)
+	}
 	return a
 }
 
@@ -408,6 +412,10 @@ func (c *conn) parseUser(e *ldap.Entry) *directory.User {
 			u.Extra = extra
 		}
 	}
+	if c.d.cfg.ActivationMarkerEnabled() {
+		u.ActivationExpires, _, _ = directory.SplitActivationMarker(
+			e.GetAttributeValues(c.d.cfg.ActivationMarkerAttr))
+	}
 	return u
 }
 
@@ -460,6 +468,10 @@ func (c *conn) CreateUser(_ context.Context, u directory.User, hashedPassword st
 	c.addMail(req, u.Mail)
 	for _, ua := range c.d.cfg.UserAttrs {
 		addIf(req, ua.Attr, u.Extra[ua.Attr])
+	}
+	if c.d.cfg.ActivationMarkerEnabled() && !u.ActivationExpires.IsZero() {
+		req.Attribute(c.d.cfg.ActivationMarkerAttr,
+			[]string{directory.ActivationMarker(u.ActivationExpires)})
 	}
 	return mapErr(c.add(req))
 }
@@ -587,9 +599,75 @@ func (c *conn) modifyMail(m *ldap.ModifyRequest, mail *directory.MailProfile) {
 }
 
 func (c *conn) SetPassword(_ context.Context, uid, hashedPassword string) error {
-	m := ldap.NewModifyRequest(c.d.cfg.UserDN(uid), nil)
+	dn := c.d.cfg.UserDN(uid)
+	passwordOnly := func() error {
+		m := ldap.NewModifyRequest(dn, nil)
+		m.Replace("userPassword", []string{hashedPassword})
+		return mapErr(c.modify(m))
+	}
+	if !c.d.cfg.ActivationMarkerEnabled() {
+		return passwordOnly()
+	}
+	// A password ends a pending activation. The marker goes in the same
+	// modify, so the entry never says "pending" while holding a real password.
+	// Not being able to look for the marker is no reason to refuse the
+	// password: an entry that is missing fails the modify just the same.
+	others, marked, err := c.markerValues(dn)
+	if err != nil || !marked {
+		return passwordOnly()
+	}
+	attr := c.d.cfg.ActivationMarkerAttr
+	m := ldap.NewModifyRequest(dn, nil)
 	m.Replace("userPassword", []string{hashedPassword})
+	m.Replace(attr, others)
+	err = mapErr(c.modify(m))
+	if !errors.Is(err, directory.ErrPermission) {
+		return err
+	}
+	// The directory lets this identity write userPassword but not the marker
+	// attribute -- the "by self" rule for it is missing. The password matters
+	// more than the display: set it alone and leave the stale marker to the
+	// admin, who is told here what to fix.
+	if err := passwordOnly(); err != nil {
+		return err
+	}
+	applog.Warnf("activation marker on %q not removed: no write access to %s as %q; "+
+		"grant users write access to their own %s (see README, \"Pending activations\")",
+		dn, attr, c.dn, attr)
+	return nil
+}
+
+func (c *conn) SetActivation(_ context.Context, uid, hashedPassword string, expires time.Time) error {
+	dn := c.d.cfg.UserDN(uid)
+	m := ldap.NewModifyRequest(dn, nil)
+	m.Replace("userPassword", []string{hashedPassword})
+	if c.d.cfg.ActivationMarkerEnabled() {
+		others, _, err := c.markerValues(dn)
+		if err != nil {
+			return err
+		}
+		m.Replace(c.d.cfg.ActivationMarkerAttr,
+			append(others, directory.ActivationMarker(expires)))
+	}
 	return mapErr(c.modify(m))
+}
+
+// markerValues reads the marker attribute of dn and returns the values that
+// are not weft's (to be kept by whoever rewrites the attribute) and whether
+// one of weft's is among them.
+func (c *conn) markerValues(dn string) (others []string, marked bool, err error) {
+	attr := c.d.cfg.ActivationMarkerAttr
+	req := ldap.NewSearchRequest(dn, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 0, false,
+		"(objectClass=*)", []string{attr}, nil)
+	res, err := c.search(req)
+	if err != nil {
+		return nil, false, mapErr(err)
+	}
+	if len(res.Entries) == 0 {
+		return nil, false, directory.ErrNotFound
+	}
+	_, others, marked = directory.SplitActivationMarker(res.Entries[0].GetAttributeValues(attr))
+	return others, marked, nil
 }
 
 func (c *conn) SetAdminPassword(_ context.Context, hashedPassword string) error {

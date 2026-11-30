@@ -152,6 +152,37 @@ const en = {
   'Aktivierungslink': 'Activation link',
   'Aktivierungslink erzeugen': 'Create activation link',
   'Neuen Link erzeugen': 'Create a new link',
+  'davon {n} noch nicht aktiviert': '{n} of them not activated yet',
+  'Nur nicht aktivierte': 'Not activated only',
+  'Alle Benutzer sind aktiviert.': 'All users are activated.',
+  'Nicht aktiviert': 'Not activated',
+  'Link abgelaufen': 'Link expired',
+  'Link gültig bis {date}': 'Link valid until {date}',
+  'Link abgelaufen am {date}': 'Link expired on {date}',
+  'Aktivierung': 'Activation',
+  'Nicht aktiviert, Link gültig bis {date}': 'Not activated, link valid until {date}',
+  'Nicht aktiviert, Link abgelaufen am {date}': 'Not activated, link expired on {date}',
+  'Mit diesem Konto kann sich niemand anmelden. Neuen Link erzeugen, ein Passwort setzen oder den Benutzer löschen.':
+    'Nobody can log in to this account. Create a new link, set a password or delete the user.',
+  'Umbenennen': 'Rename',
+  'Benutzer {uid} umbenennen': 'Rename user {uid}',
+  'Neuer Name ({attr})': 'New name ({attr})',
+  '{old} heißt jetzt {new}': '{old} is now called {new}',
+  'Vorsicht: Für Anwendungen, die das Verzeichnis nutzen, ist das meist ein neues Konto, und das alte ist gelöscht. Was dort am alten Namen hängt (Postfach, Dateien, Berechtigungen), wandert nicht mit.':
+    'Careful: to applications that use the directory this is usually a new account, and the old one is deleted. What is tied to the old name there (mailbox, files, permissions) does not move along.',
+  'Im Verzeichnis selbst bleiben Passwort und Gruppen erhalten. Der Benutzer meldet sich danach mit dem neuen Namen an.':
+    'In the directory itself, password and groups are kept. The user logs in with the new name from then on.',
+  'Ich habe geprüft, was am alten Namen hängt.': 'I have checked what is tied to the old name.',
+  'homeDirectory bleibt {dir} und lässt sich unter „Bearbeiten“ anpassen.':
+    'homeDirectory stays {dir} and can be changed under "Edit".',
+  'Der offene Aktivierungslink wird ungültig. Nach dem Umbenennen wird ein neuer angezeigt.':
+    'The outstanding activation link becomes invalid. A new one is shown after the rename.',
+  'Ein noch nicht eingelöster Aktivierungslink wird ungültig. Danach bei Bedarf in den Benutzerdetails einen neuen erzeugen.':
+    'An activation link not redeemed yet becomes invalid. Create a new one in the user details afterwards if needed.',
+  'Der bisherige Aktivierungslink ist mit dem alten Namen ungültig geworden. Hier ist der neue.':
+    'The previous activation link became invalid with the old name. Here is the new one.',
+  'Der bisherige Aktivierungslink ist ungültig geworden, und ein neuer konnte nicht erzeugt werden. Bitte in den Benutzerdetails einen neuen Link erzeugen.':
+    'The previous activation link became invalid, and a new one could not be issued. Please create a new link in the user details.',
   'Passwort festlegen': 'Set a password',
   'Der Benutzer bekommt kein Passwort. Nach dem Anlegen wird ein Link angezeigt, über den er sich selbst eines erzeugt.':
     'The user gets no password. After creation a link is shown through which they generate one themselves.',
@@ -298,6 +329,19 @@ const en = {
   'Anzahl muss zwischen 1 und 500 liegen.': 'Count must be between 1 and 500.',
   'Einheitliches Passwort für alle Testbenutzer verwenden': 'Use one password for all test users',
   'Bitte ein einheitliches Passwort eingeben oder eines vorschlagen lassen.': 'Please enter a shared password, or generate a suggestion.',
+
+  // Test data for a single new user
+  'Testdaten einfüllen': 'Fill in test data',
+  'Füllt leere Felder: {id} und Anzeigename aus Vor- und Nachname, Zufallswerte für die weiteren Attribute.':
+    'Fills empty fields: {id} and display name from first and last name, random values for the further attributes.',
+  'Für {id} und Anzeigename zuerst Vor- und Nachname eintragen, dann noch einmal einfüllen.':
+    'For {id} and display name, enter first and last name first, then fill in again.',
+  'Füllt leere Felder: {id}, Anzeigename und Mail-Adresse aus Vor- und Nachname, Zufallswerte für die weiteren Attribute.':
+    'Fills empty fields: {id}, display name and mail address from first and last name, random values for the further attributes.',
+  'Für {id}, Anzeigename und Mail-Adresse zuerst Vor- und Nachname eintragen, dann noch einmal einfüllen.':
+    'For {id}, display name and mail address, enter first and last name first, then fill in again.',
+  'Ohne Mail-Domain bekommt jeder Testbenutzer eine Adresse in der Testdomain seines Bundeslands, z. B. bayern.{domain}.':
+    'Without a mail domain every test user gets an address in the test domain of their state, e.g. bayern.{domain}.',
 }
 
 const tables = { de: {}, en }

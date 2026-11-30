@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -36,6 +37,9 @@ type Fake struct {
 	provisioned bool
 	unreachable bool
 	adminFault  func(password string) error // see SetAdminBindFault
+
+	marker        bool // activation markers are kept (activation_marker_attr set)
+	noSelfMarkers bool // users may not write their own marker (ACL rule missing)
 }
 
 // New returns an empty, unprovisioned Fake with the given admin password and
@@ -95,6 +99,24 @@ func (f *Fake) SetAdminBindFault(fn func(password string) error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.adminFault = fn
+}
+
+// SetActivationMarker turns keeping activation markers on or off, like setting
+// or leaving out activation_marker_attr. Off (the default), ActivationExpires
+// is neither stored nor returned.
+func (f *Fake) SetActivationMarker(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.marker = on
+}
+
+// SetSelfMarkerWrite says whether a user may write the marker in their own
+// entry -- the "by self" rule real directories need for it. Without it (false)
+// a user's password change still succeeds and leaves the marker behind.
+func (f *Fake) SetSelfMarkerWrite(allowed bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.noSelfMarkers = !allowed
 }
 
 // AddUser injects a user with a bind password directly (test helper).
@@ -219,7 +241,11 @@ func (c *conn) CreateUser(_ context.Context, u directory.User, hashedPassword st
 	if _, ok := c.f.users[u.UID]; ok {
 		return directory.ErrAlreadyExists
 	}
-	c.f.users[u.UID] = cloneUser(&u)
+	nu := cloneUser(&u)
+	if !c.f.marker {
+		nu.ActivationExpires = time.Time{}
+	}
+	c.f.users[u.UID] = nu
 	c.f.hashes[u.UID] = hashedPassword
 	return nil
 }
@@ -230,10 +256,14 @@ func (c *conn) UpdateUser(_ context.Context, u directory.User) error {
 	if !c.ownsOrAdmin(u.UID) {
 		return directory.ErrPermission
 	}
-	if _, ok := c.f.users[u.UID]; !ok {
+	cur, ok := c.f.users[u.UID]
+	if !ok {
 		return directory.ErrNotFound
 	}
-	c.f.users[u.UID] = cloneUser(&u)
+	// A profile update does not touch the activation marker.
+	nu := cloneUser(&u)
+	nu.ActivationExpires = cur.ActivationExpires
+	c.f.users[u.UID] = nu
 	return nil
 }
 
@@ -262,11 +292,36 @@ func (c *conn) SetPassword(_ context.Context, uid, hashedPassword string) error 
 	if !c.ownsOrAdmin(uid) {
 		return directory.ErrPermission
 	}
-	if _, ok := c.f.users[uid]; !ok {
+	u, ok := c.f.users[uid]
+	if !ok {
 		return directory.ErrNotFound
 	}
 	c.f.hashes[uid] = hashedPassword
 	delete(c.f.creds, uid) // a reset supersedes any injected plaintext credential
+	// A password ends a pending activation; the marker goes with it unless the
+	// user lacks the right to write it (the real client then sets the password
+	// alone and logs the stale marker).
+	if c.admin || !c.f.noSelfMarkers {
+		u.ActivationExpires = time.Time{}
+	}
+	return nil
+}
+
+func (c *conn) SetActivation(_ context.Context, uid, hashedPassword string, expires time.Time) error {
+	c.f.mu.Lock()
+	defer c.f.mu.Unlock()
+	if !c.admin {
+		return directory.ErrPermission
+	}
+	u, ok := c.f.users[uid]
+	if !ok {
+		return directory.ErrNotFound
+	}
+	c.f.hashes[uid] = hashedPassword
+	delete(c.f.creds, uid)
+	if c.f.marker {
+		u.ActivationExpires = expires
+	}
 	return nil
 }
 

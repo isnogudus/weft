@@ -50,4 +50,9 @@ namespace "dc=example,dc=org" {
 	#    userPassword attribute prevents a user from raising their own
 	#    uidNumber/gidNumber. The rootdn (admin) edits everything else.
 	allow write access to subtree "ou=people,dc=example,dc=org" attribute userPassword by self
+
+	# 5) Only with weft's activation_marker_attr: the attribute named there,
+	#    so a user activating their account can remove the "activation
+	#    pending" marker along with setting the password.
+	#allow write access to subtree "ou=people,dc=example,dc=org" attribute businessCategory by self
 }

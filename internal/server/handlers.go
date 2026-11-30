@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -162,6 +163,10 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 			Attr: a.Attr, LabelDE: a.Label("de"), LabelEN: a.Label("en"), Required: a.Required, Options: opts,
 		})
 	}
+	testMailDomain := ""
+	if c.TestUserGenerator {
+		testMailDomain = c.TestUserMailDomain
+	}
 	writeJSON(w, http.StatusOK, metaDTO{
 		BaseDN: c.BaseDN, UserIDAttr: c.UserIDAttr, PeopleOU: c.PeopleOU, GroupsOU: c.GroupsOU,
 		PrimaryGroup: c.PrimaryGroup, DefaultShell: c.DefaultShell, HomeTemplate: c.HomeTemplate,
@@ -170,9 +175,11 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 		SessionTimeoutSeconds:     int(c.SessionTimeout.D().Seconds()),
 		UserAttrs:                 attrs,
 		TestUserGenerator:         c.TestUserGenerator,
+		TestUserMailDomain:        testMailDomain,
 		AdminCanChangeOwnPassword: c.AdminCanChangeOwnPassword,
 		ActivationEnabled:         c.ActivationEnabled(),
 		ActivationLinkTTLSeconds:  int(c.ActivationLinkTTL.D().Seconds()),
+		ActivationMarker:          c.ActivationMarkerEnabled(),
 	})
 }
 
@@ -352,6 +359,10 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	term := r.URL.Query().Get("q")
 	page := queryInt(r, "page", 1, 1, 1<<30)
 	pageSize := queryInt(r, "pageSize", defaultUserPageSize, minUserPageSize, maxUserPageSize)
+	// pending=1 narrows the list to users whose activation link is outstanding,
+	// expired ones included -- the answer to "who has not activated yet".
+	// Without a marker in the directory nobody is known to be pending.
+	pendingOnly := r.URL.Query().Get("pending") == "1"
 	s.withConn(w, r, func(c directory.Conn) {
 		// LDAP has no offset-based pagination (see ldapclient.ListUsers): the
 		// full (term-filtered) result set is fetched and sorted server-side as
@@ -360,6 +371,9 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeDirError(w, err)
 			return
+		}
+		if pendingOnly {
+			us = slices.DeleteFunc(us, func(u directory.User) bool { return u.ActivationExpires.IsZero() })
 		}
 		total := len(us)
 		start := (page - 1) * pageSize
@@ -577,11 +591,25 @@ func (s *Server) handleRenameUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.withConn(w, r, func(c directory.Conn) {
-		if err := c.RenameUID(r.Context(), oldUID, req.NewUID); err != nil {
+		act, err := s.svc.RenameUser(r.Context(), c, oldUID, req.NewUID)
+		switch {
+		case err == nil:
+		case errors.Is(err, service.ErrRenamedWithoutLink):
+			// The rename is done and cannot be reported as failed; say what
+			// is left to do instead.
+			applog.Warnf("rename %q -> %q: %v", oldUID, req.NewUID, err)
+			writeJSON(w, http.StatusOK, renamedUserDTO{OK: true, ActivationLost: true})
+			return
+		default:
 			writeDirError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		if act != nil {
+			applog.Infof("activation: link reissued for %q (renamed from %q), expires %s",
+				req.NewUID, oldUID, act.Expires.UTC().Format(time.RFC3339))
+			noStore(w)
+		}
+		writeJSON(w, http.StatusOK, renamedUserDTO{OK: true, Activation: toActivationDTO(act)})
 	})
 }
 

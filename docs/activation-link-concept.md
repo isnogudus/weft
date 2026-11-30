@@ -1,7 +1,8 @@
 # Concept: generator-format passwords and activation links
 
 Status: stage 1 is implemented and released with weft 0.6.0; stage 2, the
-marker for pending activations, is not. The password format from part 1 has
+marker for pending activations, is implemented after it (unreleased). The
+password format from part 1 has
 been in place since 0.4.0 and moved from the frontend to the server with the
 activation link. Second revision of the design: the link is not a bind
 password (see "Why a secret is needed"). Where this text and the code
@@ -346,6 +347,20 @@ marker in the entry itself.
 Because the marker is display only and requires an ACL change, it is opt-in.
 Stage 1 works completely without it.
 
+Two alternatives were considered when stage 2 was built, and dropped:
+
+- **The marker as a second `userPassword` value** (a value shaped like a hash
+  that can never match). It needs no ACL change and disappears with any
+  password write, whatever tool makes it. But weft would have to read every
+  user's `userPassword` to draw the list, the unmatched value changes what a
+  failed bind returns on ldapd (its result depends on the last value
+  checked), and a value without a `{SCHEME}` prefix would be a plaintext
+  password on both servers.
+- **No removal by the user at all**, inferring activation from the server's
+  `modifiersName` (the user is the last writer of their own entry). It needs
+  no ACL change either, but is only an inference: any admin write with
+  another tool after the activation makes the account look pending again.
+
 ## Rejected alternatives
 
 | Alternative | Why not |
@@ -403,6 +418,27 @@ needed); no LDAP server is required for development.
 ## As implemented
 
 Differences between the text above and the code:
+
+Stage 2:
+
+- The marker attribute holds weft's value next to whatever else is in it;
+  weft reads the attribute before writing and only ever replaces or removes
+  its own `weft-activation:` value. The user removes it in the *same* modify
+  that sets the password, so "pending" and "has a password" cannot both be
+  recorded.
+- To know whether there is a marker to remove, weft reads the attribute as
+  the user. Where the directory lets users write it but not read it, the
+  marker stays behind without a warning.
+- Besides the filter, the user list counts the users not yet activated.
+- Expired, unredeemed accounts are shown as such and not cleaned up
+  automatically: nothing in a marker may cost an account its password. The
+  admin issues a new link, sets a password or deletes the user.
+- A rename invalidates an outstanding link, since the uid is part of the
+  derivation. That was true, and undocumented, in stage 1. With the marker
+  weft sees the pending link and issues a new one for the new uid, returned
+  by the rename and shown in the rename dialog.
+
+Stage 1:
 
 - `POST /api/users` answers with the user object as before, with `activation`
   (or `password`) as an additional field, rather than a `{user, activation}`

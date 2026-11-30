@@ -113,7 +113,9 @@ func runSingle(cfg config.Config, dev bool, devRootpw string, assets fs.FS) erro
 		if err := cfg.ValidateActivation(); err != nil {
 			return err
 		}
-		dir = fake.New(devRootpw, cfg.UIDRange(), cfg.GIDRange())
+		f := fake.New(devRootpw, cfg.UIDRange(), cfg.GIDRange())
+		f.SetActivationMarker(cfg.ActivationMarkerEnabled())
+		dir = f
 		applog.Infof("DEV MODE: in-memory fake directory, admin uid=%q password=%q", cfg.AdminUID, devRootpw)
 		logActivation(cfg)
 	} else {
@@ -362,11 +364,17 @@ func logStartup(cfg config.Config) {
 // logActivation says whether users can be created with an activation link. The
 // secret itself is never logged.
 func logActivation(cfg config.Config) {
-	if cfg.ActivationEnabled() {
-		applog.Infof("activation links: ENABLED -- users can be created without a password; links stay valid for %s",
-			cfg.ActivationLinkTTL.D())
-	} else {
+	if !cfg.ActivationEnabled() {
 		applog.Infof("activation links: DISABLED (no activation_secret) -- creating a user requires a password")
+		return
+	}
+	applog.Infof("activation links: ENABLED -- users can be created without a password; links stay valid for %s",
+		cfg.ActivationLinkTTL.D())
+	if cfg.ActivationMarkerEnabled() {
+		applog.Infof("pending activations: marked in %q -- users need write access to their own %s",
+			cfg.ActivationMarkerAttr, cfg.ActivationMarkerAttr)
+	} else {
+		applog.Infof("pending activations: not marked (no activation_marker_attr) -- the user list cannot show who has not activated yet")
 	}
 }
 
@@ -376,6 +384,10 @@ func logActivation(cfg config.Config) {
 // the reason it is never used outside -dev.
 const devActivationSecret = "weft-dev-mode-activation-secret-not-for-production"
 
+// devActivationMarkerAttr is the marker attribute -dev mode assumes when none
+// is configured.
+const devActivationMarkerAttr = "businessCategory"
+
 // devDefaults fills the minimum config needed for -dev mode.
 func devDefaults(cfg config.Config) config.Config {
 	if cfg.BaseDN == "" {
@@ -383,6 +395,11 @@ func devDefaults(cfg config.Config) config.Config {
 	}
 	if cfg.ActivationSecret == "" {
 		cfg.ActivationSecret = devActivationSecret
+	}
+	// The in-memory directory takes any attribute, so pending activations can
+	// be shown without setup as well.
+	if cfg.ActivationMarkerAttr == "" {
+		cfg.ActivationMarkerAttr = devActivationMarkerAttr
 	}
 	cfg.CookieSecure = false // local http
 	return cfg

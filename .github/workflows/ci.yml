@@ -81,6 +81,7 @@ jobs:
             activation:
               secretName: weft-activation
               linkTtl: 72h
+              markerAttr: businessCategory
             extraEnv:
               WEFT_ADMIN_CAN_CHANGE_OWN_PASSWORD: false
             configToml: |

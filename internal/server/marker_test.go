@@ -1,0 +1,244 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"weft/internal/config"
+	"weft/internal/directory/fake"
+	"weft/internal/idalloc"
+)
+
+// markerTestServer is activationTestServer with pending activations marked in
+// the directory (activation_marker_attr).
+func markerTestServer(t *testing.T, mutate func(*config.Config)) *httptest.Server {
+	t.Helper()
+	cfg := config.Default()
+	cfg.BaseDN = "dc=example,dc=org"
+	cfg.BcryptCost = 4
+	cfg.ActivationSecret = "test-activation-secret-0123456789abcdef"
+	cfg.ActivationMarkerAttr = "businessCategory"
+	if mutate != nil {
+		mutate(&cfg)
+	}
+	if err := cfg.ValidateActivation(); err != nil {
+		t.Fatal(err)
+	}
+	f := fake.New("rootpw", idalloc.Range{Min: 10000, Max: 10999}, idalloc.Range{Min: 20000, Max: 20999})
+	f.SetActivationMarker(cfg.ActivationMarkerEnabled())
+	return testServerFake(t, cfg, f)
+}
+
+func listUsers(t *testing.T, c *client, query string) userListDTO {
+	t.Helper()
+	resp, b := c.do(http.MethodGet, "/api/users"+query, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list users%s: %d %s", query, resp.StatusCode, b)
+	}
+	var out userListDTO
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func getUser(t *testing.T, c *client, uid string) userDTO {
+	t.Helper()
+	resp, b := c.do(http.MethodGet, "/api/users/"+uid, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("get %s: %d %s", uid, resp.StatusCode, b)
+	}
+	var out userDTO
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func pendingByUID(l userListDTO) map[string]*pendingActivationDTO {
+	out := map[string]*pendingActivationDTO{}
+	for _, u := range l.Users {
+		out[u.UID] = u.PendingActivation
+	}
+	return out
+}
+
+func TestPendingActivationsAreListed(t *testing.T) {
+	ts := markerTestServer(t, nil)
+	admin := adminClient(t, ts)
+
+	_, b := admin.do(http.MethodGet, "/api/meta", nil)
+	var meta metaDTO
+	_ = json.Unmarshal(b, &meta)
+	if !meta.ActivationMarker {
+		t.Fatal("meta must announce the marker")
+	}
+
+	// The answer to the create already says the user is pending.
+	resp, b := admin.do(http.MethodPost, "/api/users", createUserReq{UID: "alice", CN: "alice", SN: "alice"})
+	var created createdUserDTO
+	_ = json.Unmarshal(b, &created)
+	if resp.StatusCode != http.StatusCreated || created.Activation == nil || created.PendingActivation == nil {
+		t.Fatalf("create: %d %s", resp.StatusCode, b)
+	}
+	if !created.PendingActivation.Expires.Equal(created.Activation.Expires) || created.PendingActivation.Expired {
+		t.Fatalf("create: pending %+v, link expires %v", created.PendingActivation, created.Activation.Expires)
+	}
+	act := *created.Activation
+	if resp, b := admin.do(http.MethodPost, "/api/users", createUserReq{UID: "bob", CN: "bob", SN: "bob", Password: "bobs-password"}); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create bob: %d %s", resp.StatusCode, b)
+	}
+
+	all := listUsers(t, admin, "")
+	pending := pendingByUID(all)
+	if all.Total != 2 || pending["alice"] == nil || pending["bob"] != nil {
+		t.Fatalf("list: total=%d alice=%+v bob=%+v", all.Total, pending["alice"], pending["bob"])
+	}
+	only := listUsers(t, admin, "?pending=1")
+	if only.Total != 1 || len(only.Users) != 1 || only.Users[0].UID != "alice" {
+		t.Fatalf("pending filter: %+v", only)
+	}
+	// The filter combines with the search term.
+	if got := listUsers(t, admin, "?pending=1&q=bob"); got.Total != 0 {
+		t.Fatalf("pending filter with a term for an activated user: %+v", got)
+	}
+	if got := getUser(t, admin, "alice"); got.PendingActivation == nil {
+		t.Fatal("the user's details must show the pending activation")
+	}
+
+	if resp, _, _ := activate(t, ts, "alice", act.Token); resp.StatusCode != http.StatusOK {
+		t.Fatalf("activate: %d", resp.StatusCode)
+	}
+	if got := listUsers(t, admin, "?pending=1"); got.Total != 0 {
+		t.Fatalf("after activation nobody is pending: %+v", got)
+	}
+	if got := getUser(t, admin, "alice"); got.PendingActivation != nil {
+		t.Fatalf("alice is activated, got %+v", got.PendingActivation)
+	}
+}
+
+func TestExpiredActivationIsListedAsExpired(t *testing.T) {
+	ts := markerTestServer(t, func(c *config.Config) { c.ActivationLinkTTL = config.Duration(time.Nanosecond) })
+	admin := adminClient(t, ts)
+	createPending(t, admin, "alice")
+
+	only := listUsers(t, admin, "?pending=1")
+	if only.Total != 1 || only.Users[0].PendingActivation == nil || !only.Users[0].PendingActivation.Expired {
+		t.Fatalf("an expired link must still be listed, as expired: %+v", only)
+	}
+}
+
+// Setting a password and issuing a new link both go through the admin; the
+// marker has to follow either.
+func TestPendingActivationFollowsAdminActions(t *testing.T) {
+	ts := markerTestServer(t, nil)
+	admin := adminClient(t, ts)
+	first := createPending(t, admin, "alice")
+
+	if resp, b := admin.do(http.MethodPost, "/api/users/alice/password", passwordReq{NewPassword: "set-by-the-admin"}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("reset password: %d %s", resp.StatusCode, b)
+	}
+	if got := getUser(t, admin, "alice"); got.PendingActivation != nil {
+		t.Fatalf("a password ends the pending state, got %+v", got.PendingActivation)
+	}
+	if resp, _, _ := activate(t, ts, "alice", first.Token); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("the old link must be dead: %d", resp.StatusCode)
+	}
+
+	resp, b := admin.do(http.MethodPost, "/api/users/alice/activation", nil)
+	var second activationDTO
+	_ = json.Unmarshal(b, &second)
+	if resp.StatusCode != http.StatusOK || second.Token == "" {
+		t.Fatalf("issue activation: %d %s", resp.StatusCode, b)
+	}
+	got := getUser(t, admin, "alice")
+	if got.PendingActivation == nil || !got.PendingActivation.Expires.Equal(second.Expires) {
+		t.Fatalf("pending %+v, link expires %v", got.PendingActivation, second.Expires)
+	}
+}
+
+func TestNoPendingActivationsWithoutMarker(t *testing.T) {
+	ts := activationTestServer(t, nil)
+	admin := adminClient(t, ts)
+	createPending(t, admin, "alice")
+
+	_, b := admin.do(http.MethodGet, "/api/meta", nil)
+	var meta metaDTO
+	_ = json.Unmarshal(b, &meta)
+	if meta.ActivationMarker {
+		t.Fatal("meta must not announce a marker that is not configured")
+	}
+	if got := getUser(t, admin, "alice"); got.PendingActivation != nil {
+		t.Fatalf("nothing is known without the marker, got %+v", got.PendingActivation)
+	}
+	if got := listUsers(t, admin, "?pending=1"); got.Total != 0 {
+		t.Fatalf("nobody is known to be pending without the marker: %+v", got)
+	}
+}
+
+func TestRenameReissuesActivationLink(t *testing.T) {
+	ts := markerTestServer(t, nil)
+	admin := adminClient(t, ts)
+	old := createPending(t, admin, "alice")
+
+	resp, b := admin.do(http.MethodPost, "/api/users/alice/rename", map[string]string{"newUid": "alicia"})
+	var out renamedUserDTO
+	_ = json.Unmarshal(b, &out)
+	if resp.StatusCode != http.StatusOK || !out.OK || out.Activation == nil || out.ActivationLost {
+		t.Fatalf("rename: %d %s", resp.StatusCode, b)
+	}
+	if out.Activation.Token == old.Token {
+		t.Fatal("the rename must issue a new token")
+	}
+	if cc := resp.Header.Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", cc)
+	}
+	if resp, _, _ := activate(t, ts, "alicia", old.Token); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old link under the new uid: %d, want 401", resp.StatusCode)
+	}
+	resp, got, _ := activate(t, ts, "alicia", out.Activation.Token)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("activate with the new link: %d", resp.StatusCode)
+	}
+	if code := newClient(t, ts.URL).login("alicia", got.Password); code != http.StatusOK {
+		t.Fatalf("login after activation: %d", code)
+	}
+
+	// An activated user is simply renamed.
+	resp, b = admin.do(http.MethodPost, "/api/users/alicia/rename", map[string]string{"newUid": "alice"})
+	out = renamedUserDTO{}
+	_ = json.Unmarshal(b, &out)
+	if resp.StatusCode != http.StatusOK || !out.OK || out.Activation != nil || out.ActivationLost {
+		t.Fatalf("rename of an activated user: %d %s", resp.StatusCode, b)
+	}
+	if code := newClient(t, ts.URL).login("alice", got.Password); code != http.StatusOK {
+		t.Fatalf("login after the second rename: %d", code)
+	}
+}
+
+func TestRenameThatLosesTheLink(t *testing.T) {
+	// The admin uid gets no activation links, so renaming a pending user to
+	// it leaves the account without one.
+	ts := markerTestServer(t, nil)
+	admin := adminClient(t, ts)
+	createPending(t, admin, "alice")
+	createPending(t, admin, "bob")
+
+	resp, b := admin.do(http.MethodPost, "/api/users/alice/rename", map[string]string{"newUid": "admin"})
+	var out renamedUserDTO
+	_ = json.Unmarshal(b, &out)
+	if resp.StatusCode != http.StatusOK || !out.OK || out.Activation != nil || !out.ActivationLost {
+		t.Fatalf("rename to the admin uid: %d %s", resp.StatusCode, b)
+	}
+
+	// Errors of the rename itself are still errors.
+	if resp, _ := admin.do(http.MethodPost, "/api/users/nobody/rename", map[string]string{"newUid": "somebody"}); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("rename of an unknown user: %d, want 404", resp.StatusCode)
+	}
+	if resp, _ := admin.do(http.MethodPost, "/api/users/bob/rename", map[string]string{"newUid": "admin"}); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("rename onto an existing uid: %d, want 409", resp.StatusCode)
+	}
+}

@@ -165,7 +165,18 @@ admin_uid = "admin"
 # title, telephoneNumber). For load-testing/demo data only -- off by default,
 # since bulk account creation deserves an explicit opt-in even though it
 # grants no capability an admin doesn't already have via the regular import.
+# Also adds a "fill in test data" button to the dialog for a single new user:
+# it fills the empty fields the same way, with the next free number as uid.
 # enable_test_user_generator = false
+
+# Mail addresses for generated test users. This is the parent of the test
+# domains, one per German state: a test user whose state (st) is Bayern gets
+# anna.mueller@bayern.<this domain>, one from Baden-Württemberg
+# anna.mueller@baden-wuerttemberg.<this domain>. Without st among the extra
+# attributes a state is picked just for the address. Empty: no mail address,
+# unless a domain is typed into the import wizard (which then applies to the
+# whole block). Only used with enable_test_user_generator.
+# test_user_mail_domain = "test.example.org"
 
 # --- Password hashing (bcrypt -> {CRYPT}) ---
 # bcrypt_cost         = 12
@@ -189,6 +200,22 @@ admin_uid = "admin"
 # Env: WEFT_ACTIVATION_SECRET, WEFT_ACTIVATION_LINK_TTL.
 # activation_secret   = ""
 # activation_link_ttl = "168h"   # how long a link stays redeemable (7 days)
+#
+# activation_marker_attr: an LDAP attribute in which weft notes that a user's
+# link is outstanding, and until when ("weft-activation:2026-12-06T00:00:00Z"),
+# so the user list can show who has not activated yet. Without it weft cannot
+# tell a pending account from an activated one. The value holds no token; it
+# is display only.
+#   * pick an attribute the user entries allow and nothing else uses or
+#     displays, e.g. "businessCategory" or "employeeType"
+#   * users must be able to write it in their own entry -- the user removes
+#     the marker when activating. ldapd.conf:
+#       allow write access to subtree "ou=people,<base>" attribute businessCategory by self
+#     (OpenLDAP: see "Pending activations" in the README). Without that rule
+#     activation still works; the marker then stays until the admin sets a
+#     password or issues a new link, and weft logs a warning.
+# Empty (default) keeps no marker. Env: WEFT_ACTIVATION_MARKER_ATTR.
+# activation_marker_attr = ""
 
 # --- Sandbox ---
 # Every non-dev run uses privilege separation (a monitor/worker process split;
