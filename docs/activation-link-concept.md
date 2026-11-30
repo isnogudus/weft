@@ -1,10 +1,9 @@
 # Concept: generator-format passwords and activation links
 
 Status: stage 1 is implemented and released with weft 0.6.0; stage 2, the
-marker for pending activations, is implemented after it (unreleased). The
-password format from part 1 has
-been in place since 0.4.0 and moved from the frontend to the server with the
-activation link. Second revision of the design: the link is not a bind
+marker for pending activations, with weft 0.7.0. The password format from
+part 1 has been in place since 0.4.0 and moved from the frontend to the
+server with the activation link. Second revision of the design: the link is not a bind
 password (see "Why a secret is needed"). Where this text and the code
 disagree, the code and the README's "Activation links" section are right;
 deviations are listed under "As implemented" at the end.
