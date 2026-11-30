@@ -47,6 +47,9 @@ var (
 	// ErrActivationExpired is returned for a well-formed link past its expiry.
 	// It is decided from the token alone, without asking the directory.
 	ErrActivationExpired = errors.New("activation link has expired")
+	// ErrRenamedWithoutLink is returned by RenameUser when the rename went
+	// through but the activation link it invalidated could not be replaced.
+	ErrRenamedWithoutLink = errors.New("user was renamed, but no new activation link could be issued")
 )
 
 const (
@@ -168,15 +171,54 @@ func (s *Service) IssueActivation(ctx context.Context, c directory.Conn, uid str
 	if err != nil {
 		return nil, err
 	}
-	if err := c.SetPassword(ctx, uid, hash); err != nil {
+	if err := c.SetActivation(ctx, uid, hash, act.Expires); err != nil {
 		return nil, err
+	}
+	return act, nil
+}
+
+// RenameUser changes a user's uid. An outstanding activation link does not
+// survive that: the uid is part of what the link's bind password is derived
+// from, so afterwards the link fits neither name. Where the directory records
+// pending activations (activation_marker_attr), RenameUser sees that and issues
+// a new link for the new uid, which the caller must hand on. A nil Activation
+// means there was no link to replace -- or, without the marker, none weft could
+// know of.
+//
+// If the rename succeeds and the new link cannot be issued, the error wraps
+// ErrRenamedWithoutLink: the user exists under the new uid, still marked as
+// pending, with a link that no longer works.
+func (s *Service) RenameUser(ctx context.Context, c directory.Conn, oldUID, newUID string) (*Activation, error) {
+	if err := validName(s.cfg.UserIDAttr, newUID); err != nil {
+		return nil, err
+	}
+	pending := false
+	if s.cfg.ActivationMarkerEnabled() {
+		u, err := c.GetUser(ctx, oldUID)
+		if err != nil {
+			return nil, err
+		}
+		// An expired link is dead already; its marker travels with the entry
+		// and keeps saying so.
+		pending = s.now().Before(u.ActivationExpires)
+	}
+	if err := c.RenameUID(ctx, oldUID, newUID); err != nil {
+		return nil, err
+	}
+	if !pending {
+		return nil, nil
+	}
+	act, err := s.IssueActivation(ctx, c, newUID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrRenamedWithoutLink, err)
 	}
 	return act, nil
 }
 
 // Activate redeems a link: it binds as uid with the password derived from
 // token, sets a freshly generated password and returns it. It needs no session
-// and no admin -- the user writes their own userPassword.
+// and no admin -- the user writes their own userPassword, and with it removes
+// the marker of the pending activation, if the directory keeps one.
 func (s *Service) Activate(ctx context.Context, dir directory.Directory, uid, token string) (string, error) {
 	if !s.cfg.ActivationEnabled() {
 		return "", ErrActivationDisabled

@@ -119,8 +119,16 @@ type Config struct {
 	// for whichever extra attributes are configured, for load-testing or demo
 	// data. Off by default -- this is a convenience for admins who already
 	// have that access, not a new capability, but its blast radius (bulk
-	// account creation) warrants an explicit opt-in.
+	// account creation) warrants an explicit opt-in. It also puts a "fill in
+	// test data" button into the dialog for a single new user, which fills
+	// the empty fields the same way.
 	TestUserGenerator bool `toml:"enable_test_user_generator"`
+	// TestUserMailDomain gives generated test users a mail address. It is the
+	// parent of the test domains, one per German state: a test user whose
+	// state (st) is Bayern gets <givenname>.<surname>@bayern.<this domain>.
+	// Empty means no mail address unless the admin types a domain into the
+	// import wizard. Only used with TestUserGenerator.
+	TestUserMailDomain string `toml:"test_user_mail_domain"`
 
 	// Password hashing.
 	BcryptCost        int `toml:"bcrypt_cost"`
@@ -174,6 +182,17 @@ type Config struct {
 	// ActivationLinkTTL is how long a link stays redeemable after it was
 	// issued.
 	ActivationLinkTTL Duration `toml:"activation_link_ttl"`
+	// ActivationMarkerAttr names an LDAP attribute in which weft notes that a
+	// user has an activation link outstanding, and until when, so the user
+	// list can show who has not activated yet. Without it weft cannot tell: a
+	// pending account and an activated one both just hold a password hash.
+	//
+	// The admin writes the marker when issuing a link; the user removes it in
+	// the same modify that sets their password on activation. That takes a
+	// second "by self" write rule on the directory server, for this attribute
+	// (see README). Pick an attribute the user entries' object classes allow
+	// and nothing else uses or displays. Empty (default) keeps no marker.
+	ActivationMarkerAttr string `toml:"activation_marker_attr"`
 }
 
 // MinActivationSecretLength is the shortest activation_secret weft accepts.
@@ -182,6 +201,12 @@ const MinActivationSecretLength = 32
 
 // ActivationEnabled reports whether activation links are available.
 func (c Config) ActivationEnabled() bool { return c.ActivationSecret != "" }
+
+// ActivationMarkerEnabled reports whether pending activations are marked in
+// the directory. It takes both the feature and an attribute to mark them in.
+func (c Config) ActivationMarkerEnabled() bool {
+	return c.ActivationEnabled() && c.ActivationMarkerAttr != ""
+}
 
 // UserAttr defines one configurable extra user attribute (a [[user_attr]]
 // table). Attr is the LDAP attribute name; the labels are shown in the UI.
@@ -482,6 +507,9 @@ func (c Config) Validate() error {
 	if err := c.validateUserAttrs(); err != nil {
 		return err
 	}
+	if d := c.TestUserMailDomain; d != "" && !domainPattern.MatchString(d) {
+		return fmt.Errorf("config: test_user_mail_domain %q: not a domain name (lowercase, like example.org)", d)
+	}
 	if _, err := c.TrustedProxyPrefixes(); err != nil {
 		return err
 	}
@@ -500,6 +528,30 @@ func (c Config) ValidateActivation() error {
 	}
 	if c.ActivationLinkTTL.D() <= 0 {
 		return fmt.Errorf("config: activation_link_ttl must be positive")
+	}
+	return c.validateActivationMarker()
+}
+
+// validateActivationMarker keeps the marker out of every attribute weft
+// writes for another purpose: the marker is replaced and removed on its own
+// schedule, and a profile save must not undo that or be undone by it.
+func (c Config) validateActivationMarker() error {
+	a := c.ActivationMarkerAttr
+	if a == "" {
+		return nil
+	}
+	if !attrNamePattern.MatchString(a) {
+		return fmt.Errorf("config: activation_marker_attr %q: invalid attribute name", a)
+	}
+	lower := strings.ToLower(a)
+	if reservedUserAttrs[lower] ||
+		lower == strings.ToLower(c.UserIDAttr) ||
+		lower == strings.ToLower(c.MailAttr) ||
+		(c.MailAliasAttr != "" && lower == strings.ToLower(c.MailAliasAttr)) {
+		return fmt.Errorf("config: activation_marker_attr %q collides with a built-in attribute", a)
+	}
+	if _, ok := c.UserAttrByName(a); ok {
+		return fmt.Errorf("config: activation_marker_attr %q is also a user_attr", a)
 	}
 	return nil
 }
@@ -523,6 +575,10 @@ func (c Config) TrustedProxyPrefixes() ([]netip.Prefix, error) {
 	}
 	return out, nil
 }
+
+// domainPattern is a lowercase DNS name of at least two labels. The test-user
+// generator puts a state's name in front of it, so it has to be a plain name.
+var domainPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
 
 // attrNamePattern is the LDAP attribute descriptor charset (RFC 4512 keystring).
 var attrNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*$`)

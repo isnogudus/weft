@@ -554,3 +554,26 @@ func TestHealthProbeIsCached(t *testing.T) {
 		t.Fatal("once the cache expires the probe must run again")
 	}
 }
+
+// The parent domain of the test users' mail addresses only concerns the
+// generator; without it the UI is not told.
+func TestMetaTestUserMailDomain(t *testing.T) {
+	for _, generator := range []bool{true, false} {
+		ts := markerTestServer(t, func(c *config.Config) {
+			c.TestUserGenerator = generator
+			c.TestUserMailDomain = "example.org"
+		})
+		_, b := adminClient(t, ts).do(http.MethodGet, "/api/meta", nil)
+		var m metaDTO
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
+		want := ""
+		if generator {
+			want = "example.org"
+		}
+		if m.TestUserMailDomain != want {
+			t.Errorf("generator %v: meta testUserMailDomain = %q, want %q", generator, m.TestUserMailDomain, want)
+		}
+	}
+}

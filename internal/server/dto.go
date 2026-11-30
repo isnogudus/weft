@@ -59,6 +59,18 @@ type userDTO struct {
 	POSIX       *posixDTO         `json:"posix,omitempty"`
 	Mail        *mailDTO          `json:"mail,omitempty"`
 	Extra       map[string]string `json:"extra,omitempty"`
+	// PendingActivation is set while the directory marks an activation link
+	// as outstanding for the user (config: activation_marker_attr).
+	PendingActivation *pendingActivationDTO `json:"pendingActivation,omitempty"`
+}
+
+// pendingActivationDTO describes an activation link that has not been
+// redeemed: when it stops working, and whether that moment has passed. An
+// expired one leaves an account nobody can log in to until the admin issues a
+// new link, sets a password or deletes the user.
+type pendingActivationDTO struct {
+	Expires time.Time `json:"expires"`
+	Expired bool      `json:"expired"`
 }
 
 // activationDTO is a freshly issued activation link, minus the origin: the SPA
@@ -83,6 +95,17 @@ type createdUserDTO struct {
 	userDTO
 	Activation *activationDTO `json:"activation,omitempty"`
 	Password   string         `json:"password,omitempty"`
+}
+
+// renamedUserDTO is the answer to POST /users/{uid}/rename. A rename
+// invalidates an outstanding activation link (the uid is part of what it is
+// derived from). Activation carries the replacement weft issued for the new
+// uid; ActivationLost says that there was a link and no replacement could be
+// issued, so the admin has to issue one.
+type renamedUserDTO struct {
+	OK             bool           `json:"ok"`
+	Activation     *activationDTO `json:"activation,omitempty"`
+	ActivationLost bool           `json:"activationLost,omitempty"`
 }
 
 // activateReq redeems an activation link.
@@ -123,6 +146,12 @@ func toUserDTO(u *directory.User) userDTO {
 		d.Mail = &mailDTO{Mail: u.Mail.Mail, Aliases: u.Mail.Aliases}
 	}
 	d.Extra = u.Extra
+	if !u.ActivationExpires.IsZero() {
+		d.PendingActivation = &pendingActivationDTO{
+			Expires: u.ActivationExpires.UTC(),
+			Expired: !time.Now().Before(u.ActivationExpires),
+		}
+	}
 	return d
 }
 
@@ -310,6 +339,9 @@ type metaDTO struct {
 	// TestUserGenerator gates the "generate test users" option in the bulk
 	// import wizard (config: enable_test_user_generator).
 	TestUserGenerator bool `json:"testUserGenerator"`
+	// TestUserMailDomain is the parent domain of generated test users' mail
+	// addresses (config: test_user_mail_domain); empty without the generator.
+	TestUserMailDomain string `json:"testUserMailDomain,omitempty"`
 	// AdminCanChangeOwnPassword gates "Mein Passwort" in the admin session
 	// (config: admin_can_change_own_password).
 	AdminCanChangeOwnPassword bool `json:"adminCanChangeOwnPassword"`
@@ -318,6 +350,10 @@ type metaDTO struct {
 	// long a link then stays redeemable (config: activation_link_ttl).
 	ActivationEnabled        bool `json:"activationEnabled"`
 	ActivationLinkTTLSeconds int  `json:"activationLinkTtlSeconds"`
+	// ActivationMarker tells the SPA that users carry pendingActivation while
+	// their link is outstanding (config: activation_marker_attr), so it can
+	// offer the filter for them.
+	ActivationMarker bool `json:"activationMarker"`
 }
 
 type userAttrDTO struct {

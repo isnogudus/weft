@@ -110,6 +110,10 @@ func (s *Service) CreateUser(ctx context.Context, c directory.Conn, in NewUser) 
 		u.POSIX = p
 	}
 
+	if issued.Activation != nil && s.cfg.ActivationMarkerEnabled() {
+		u.ActivationExpires = issued.Activation.Expires
+	}
+
 	if err := c.CreateUser(ctx, u, hash); err != nil {
 		return nil, Issued{}, err
 	}
@@ -236,7 +240,8 @@ func (s *Service) UpdateUser(ctx context.Context, c directory.Conn, in NewUser) 
 }
 
 // SetPassword hashes a new password and writes it for uid. Authorization is the
-// directory's job (admin may set anyone's; a user only their own).
+// directory's job (admin may set anyone's; a user only their own). A pending
+// activation ends with it: the link stops working, and its marker is removed.
 func (s *Service) SetPassword(ctx context.Context, c directory.Conn, uid, newPassword string) error {
 	hash, err := password.Hash(newPassword, s.cfg.BcryptCost)
 	if err != nil {

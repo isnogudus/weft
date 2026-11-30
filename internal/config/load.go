@@ -36,6 +36,7 @@ func applyEnv(c *Config) error {
 	if err := envBool("WEFT_TEST_USER_GENERATOR", &c.TestUserGenerator); err != nil {
 		return err
 	}
+	envStr("WEFT_TEST_USER_MAIL_DOMAIN", &c.TestUserMailDomain)
 	envStr("WEFT_ADMIN_UID", &c.AdminUID)
 	envStr("WEFT_ADMIN_DN", &c.AdminDN)
 	if err := envBool("WEFT_ALLOW_ADMIN", &c.AllowAdmin); err != nil {
@@ -84,6 +85,7 @@ func applyEnv(c *Config) error {
 		return err
 	}
 	envStr("WEFT_ACTIVATION_SECRET", &c.ActivationSecret)
+	envStr("WEFT_ACTIVATION_MARKER_ATTR", &c.ActivationMarkerAttr)
 	if err := envDuration("WEFT_ACTIVATION_LINK_TTL", &c.ActivationLinkTTL); err != nil {
 		return err
 	}

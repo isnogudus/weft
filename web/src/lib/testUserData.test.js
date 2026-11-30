@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { UID_PATTERN } from './importModel.js'
-import { generateTestUsers } from './testUserData.js'
+import {
+  generateTestUsers, nextTestUserNumber, testUserExtra, testUserMail, testUserMailDomain, testUserUid,
+} from './testUserData.js'
 
 describe('generateTestUsers', () => {
   it('names rows givenname_s### with zero-padded, sequential numbers', () => {
@@ -55,5 +57,79 @@ describe('generateTestUsers', () => {
   it('applies a uniform password to every row when given', () => {
     const rows = generateTestUsers({ givenName: 'Anna', sn: 'Müller', count: 3, password: 'einheitlich-123' })
     expect(rows.every((r) => r.password === 'einheitlich-123')).toBe(true)
+  })
+})
+
+describe('testUserUid / nextTestUserNumber', () => {
+  it('names a single test user like the block generator does', () => {
+    expect(testUserUid('Jürgen', 'Örtel', 7)).toBe('juergen_o007')
+    expect(testUserUid('Anna', 'Müller')).toBe('anna_m000')
+    expect(testUserUid('Anna', 'Müller', 1234)).toBe('anna_m1234')
+  })
+
+  it('continues after the highest number taken for that name', () => {
+    expect(nextTestUserNumber('Anna', 'Müller', [])).toBe(0)
+    expect(nextTestUserNumber('Anna', 'Müller', ['anna_m000', 'anna_m004', 'bob_s009'])).toBe(5)
+  })
+
+  it('ignores uids that only look similar', () => {
+    const uids = ['anna_m', 'anna_m12', 'anna_m00x', 'anna_maier', 'hanna_m050', 'anna_n020']
+    expect(nextTestUserNumber('Anna', 'Müller', uids)).toBe(0)
+  })
+})
+
+describe('testUserExtra', () => {
+  it('fills the configured attributes it knows and no others', () => {
+    const extra = testUserExtra([{ attr: 'l' }, { attr: 'labeledURI' }])
+    expect(Object.keys(extra)).toEqual(['l'])
+    expect(extra.l).toBeTruthy()
+  })
+
+  it('picks one of the configured options where an attribute has them', () => {
+    const options = [{ value: 'a' }, { value: 'b' }]
+    for (let i = 0; i < 20; i++) {
+      expect(['a', 'b']).toContain(testUserExtra([{ attr: 'title', options }]).title)
+    }
+  })
+})
+
+describe('test user mail', () => {
+  it('builds the test domain of a state under the parent domain', () => {
+    expect(testUserMailDomain('Bayern', 'example.org')).toBe('bayern.example.org')
+    expect(testUserMailDomain('Baden-Württemberg', 'example.org')).toBe('baden-wuerttemberg.example.org')
+    expect(testUserMailDomain('Thüringen', 'example.org')).toBe('thueringen.example.org')
+  })
+
+  it('picks a state when there is none to go by', () => {
+    for (const st of ['', undefined, ' - ']) {
+      expect(testUserMailDomain(st, 'example.org')).toMatch(/^[a-z]+(-[a-z]+)?\.example\.org$/)
+    }
+  })
+
+  it('addresses a test user in a domain', () => {
+    expect(testUserMail('Jürgen', 'Örtel', 'bayern.example.org')).toBe('juergen.oertel@bayern.example.org')
+  })
+
+  it('gives each generated row an address in the test domain of its state', () => {
+    const rows = generateTestUsers({
+      givenName: 'Anna', sn: 'Müller', count: 30, mailParentDomain: 'example.org', userAttrs: [{ attr: 'st' }],
+    })
+    for (const r of rows) {
+      expect(r.mail).toBe(`anna.mueller@${testUserMailDomain(r.extra.st, 'example.org')}`)
+    }
+    expect(new Set(rows.map((r) => r.mail)).size).toBeGreaterThan(1)
+  })
+
+  it('uses a test domain even when st is not a configured attribute', () => {
+    const [row] = generateTestUsers({ givenName: 'Anna', sn: 'Müller', count: 1, mailParentDomain: 'example.org' })
+    expect(row.extra).toEqual({})
+    expect(row.mail).toMatch(/^anna\.mueller@[a-z-]+\.example\.org$/)
+  })
+
+  it('lets an explicit mail domain win over the test domains', () => {
+    const [row] = generateTestUsers({
+      givenName: 'Anna', sn: 'Müller', count: 1, mailDomain: 'beispiel.de', mailParentDomain: 'example.org',
+    })
+    expect(row.mail).toBe('anna.mueller@beispiel.de')
   })
 })

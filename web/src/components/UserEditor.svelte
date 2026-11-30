@@ -3,6 +3,9 @@
   import { app } from '../lib/store.svelte.js'
   import { t, i18n } from '../lib/i18n.svelte.js'
   import ActivationLink from './ActivationLink.svelte'
+  import {
+    nextTestUserNumber, testUserExtra, testUserMail, testUserMailDomain, testUserUid, testUserUidPrefix,
+  } from '../lib/testUserData.js'
 
   let { user, onClose, onSaved } = $props()
   const isNew = !user.uid
@@ -123,6 +126,65 @@
     }
   }
 
+  // Test data for a single new user, from the generator the import wizard
+  // uses for whole blocks (enable_test_user_generator). It only fills what is
+  // still empty, so it can be pressed again once the name is in.
+  const testData = isNew && !!meta?.testUserGenerator
+  const idLabel = idAttrIsCN ? 'cn' : 'uid'
+  // Parent of the test domains (test_user_mail_domain): a test user's address
+  // is in the domain of their state, e.g. bayern.<parent>.
+  const testMailDomain = meta?.testUserMailDomain || ''
+  let filling = $state(false)
+  let testNote = $state('')
+
+  // The next free running number among the existing test users of this name;
+  // 0 if the directory cannot be asked -- the server still refuses a taken uid.
+  async function nextTestNumber(given, surname) {
+    try {
+      const q = encodeURIComponent(testUserUidPrefix(given, surname))
+      let uids = []
+      for (let page = 1; ; page++) {
+        const resp = await api.get(`/users?q=${q}&page=${page}&pageSize=200`)
+        uids = uids.concat(resp.users.map((u) => u.uid))
+        if (uids.length >= resp.total || resp.users.length === 0) break
+      }
+      return nextTestUserNumber(given, surname, uids)
+    } catch {
+      return 0
+    }
+  }
+
+  async function fillTestData() {
+    if (filling) return
+    filling = true
+    error = ''
+    testNote = ''
+    try {
+      const made = testUserExtra(userAttrs)
+      for (const attr of Object.keys(made)) {
+        if (!extra[attr]) extra[attr] = made[attr]
+      }
+      const given = givenName.trim()
+      const surname = sn.trim()
+      if (!given || !surname) {
+        testNote = testMailDomain
+          ? t('Für {id}, Anzeigename und Mail-Adresse zuerst Vor- und Nachname eintragen, dann noch einmal einfüllen.', { id: idLabel })
+          : t('Für {id} und Anzeigename zuerst Vor- und Nachname eintragen, dann noch einmal einfüllen.', { id: idLabel })
+        return
+      }
+      if (!idAttrIsCN && !cn.trim()) cn = `${given} ${surname}`
+      if (!uid.trim()) uid = testUserUid(given, surname, await nextTestNumber(given, surname))
+      if (testMailDomain && !mail.trim()) {
+        // The state the form now shows, if st is one of the attributes.
+        const state = userAttrs.some((a) => a.attr === 'st') ? extra.st : ''
+        mail = testUserMail(given, surname, testUserMailDomain(state, testMailDomain))
+        hasMail = true
+      }
+    } finally {
+      filling = false
+    }
+  }
+
   async function suggest() {
     error = ''
     try {
@@ -150,6 +212,14 @@
   <form class="modal" onclick={(e) => e.stopPropagation()} onsubmit={submit}>
     <h2>{isNew ? t('Neuer Benutzer') : t('Benutzer {uid} bearbeiten', { uid: user.uid })}</h2>
 
+    {#if testData}
+      <div class="row" style="margin-bottom:0.8rem">
+        <button type="button" onclick={fillTestData} disabled={filling} style="white-space:nowrap">{t('Testdaten einfüllen')}</button>
+        <span class="muted">{testNote || (testMailDomain
+          ? t('Füllt leere Felder: {id}, Anzeigename und Mail-Adresse aus Vor- und Nachname, Zufallswerte für die weiteren Attribute.', { id: idLabel })
+          : t('Füllt leere Felder: {id} und Anzeigename aus Vor- und Nachname, Zufallswerte für die weiteren Attribute.', { id: idLabel }))}</span>
+      </div>
+    {/if}
     {#if isNew}
       <label><span>{idAttrIsCN ? 'cn' : 'uid'}</span><input bind:value={uid} placeholder="z. B. jdoe" /></label>
     {/if}

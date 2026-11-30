@@ -316,15 +316,94 @@ func TestActivation(t *testing.T) {
 	}
 }
 
+func TestActivationMarker(t *testing.T) {
+	c := validBase()
+	c.ActivationSecret = strings.Repeat("k", MinActivationSecretLength)
+	if c.ActivationMarkerEnabled() {
+		t.Fatal("no marker without activation_marker_attr")
+	}
+	c.ActivationMarkerAttr = "businessCategory"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("a plain attribute should pass: %v", err)
+	}
+	if !c.ActivationMarkerEnabled() {
+		t.Fatal("marker must be on with a secret and an attribute")
+	}
+
+	c.UserAttrs = []UserAttr{{Attr: "title"}}
+	c.MailAliasAttr = "mailAlternateAddress"
+	for _, attr := range []string{
+		"business category", "1st", // not attribute names
+		"userPassword", "UID", "objectClass", "memberUid", // built in
+		"Mail", "mailalternateaddress", // the mail attributes
+		"Title", // a user_attr
+	} {
+		c.ActivationMarkerAttr = attr
+		if err := c.Validate(); err == nil {
+			t.Errorf("activation_marker_attr = %q should fail", attr)
+		}
+	}
+
+	// user_id_attr = "cn" makes cn the naming attribute, uid an ordinary one.
+	c.UserIDAttr = "cn"
+	c.ActivationMarkerAttr = "cn"
+	if err := c.Validate(); err == nil {
+		t.Error("the naming attribute must not be the marker")
+	}
+
+	// Like the TTL, the attribute is neither used nor checked while the
+	// feature is off.
+	c.ActivationSecret = ""
+	c.ActivationMarkerAttr = "not an attribute"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("a marker without a secret should not matter: %v", err)
+	}
+	if c.ActivationMarkerEnabled() {
+		t.Fatal("no marker while activation links are off")
+	}
+}
+
+func TestTestUserMailDomain(t *testing.T) {
+	c := validBase()
+	if err := c.Validate(); err != nil {
+		t.Fatalf("no domain is fine: %v", err)
+	}
+	for _, d := range []string{"example.org", "test.my-org.example", "a1.b2.c3"} {
+		c.TestUserMailDomain = d
+		if err := c.Validate(); err != nil {
+			t.Errorf("test_user_mail_domain = %q should pass: %v", d, err)
+		}
+	}
+	for _, d := range []string{"localhost", "Example.org", "@example.org", "example.org.", "-a.example", "ex ample.org", "user@example.org"} {
+		c.TestUserMailDomain = d
+		if err := c.Validate(); err == nil {
+			t.Errorf("test_user_mail_domain = %q should fail", d)
+		}
+	}
+
+	t.Setenv("WEFT_TEST_USER_MAIL_DOMAIN", "example.net")
+	loaded, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.TestUserMailDomain != "example.net" {
+		t.Fatalf("env not applied: %q", loaded.TestUserMailDomain)
+	}
+}
+
 func TestActivationEnv(t *testing.T) {
 	t.Setenv("WEFT_ACTIVATION_SECRET", strings.Repeat("s", 40))
 	t.Setenv("WEFT_ACTIVATION_LINK_TTL", "48h")
+	t.Setenv("WEFT_ACTIVATION_MARKER_ATTR", "businessCategory")
 	c, err := Load("")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.ActivationSecret != strings.Repeat("s", 40) || c.ActivationLinkTTL.D() != 48*time.Hour {
 		t.Fatalf("env not applied: ttl=%v", c.ActivationLinkTTL.D())
+	}
+	if c.ActivationMarkerAttr != "businessCategory" {
+		t.Fatalf("env not applied: marker=%q", c.ActivationMarkerAttr)
 	}
 
 	t.Setenv("WEFT_ACTIVATION_LINK_TTL", "soon")

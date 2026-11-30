@@ -62,6 +62,11 @@ weft:
     # How long a link stays redeemable, e.g. 72h. Empty keeps weft's default
     # of 168h (7 days).
     linkTtl: ""
+    # LDAP attribute in which weft notes an outstanding link, so the user
+    # list can show who has not activated yet, e.g. businessCategory. Users
+    # need write access to that attribute in their own entry (see "Pending
+    # activations" in the README). Empty keeps no marker.
+    markerAttr: ""
   # Further WEFT_* settings as plain environment variables; see the README's
   # options table, e.g.:
   #   WEFT_ALLOW_ADMIN: "false"

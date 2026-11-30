@@ -153,7 +153,7 @@
     await finalizeRows(generateTestUsers({
       givenName: genGivenName.trim(), sn: genSurname.trim(),
       start: Number(genStart) || 0, count: genCount,
-      mailDomain: genMailDomain.trim(), password, userAttrs,
+      mailDomain: genMailDomain.trim(), mailParentDomain: meta?.testUserMailDomain || '', password, userAttrs,
     }))
   }
 
@@ -435,8 +435,11 @@
         <div class="row" style="flex-wrap:wrap; align-items:flex-end">
           <label style="max-width:8ch"><span>{t('Start')}</span><input type="number" min="0" bind:value={genStart} /></label>
           <label style="max-width:8ch"><span>{t('Anzahl')}</span><input type="number" min="1" max="500" bind:value={genCount} /></label>
-          <label style="flex:1"><span>{t('Mail-Domain (optional)')}</span><input bind:value={genMailDomain} placeholder="beispiel.de" /></label>
+          <label style="flex:1"><span>{t('Mail-Domain (optional)')}</span><input bind:value={genMailDomain} placeholder={meta?.testUserMailDomain ? `bayern.${meta.testUserMailDomain}` : 'beispiel.de'} /></label>
         </div>
+        {#if meta?.testUserMailDomain}
+          <p class="muted" style="margin-top:0">{t('Ohne Mail-Domain bekommt jeder Testbenutzer eine Adresse in der Testdomain seines Bundeslands, z. B. bayern.{domain}.', { domain: meta.testUserMailDomain })}</p>
+        {/if}
         <label style="margin:0 0 0.6rem"><input type="checkbox" bind:checked={genUniformPassword} style="width:auto" /> {t('Einheitliches Passwort für alle Testbenutzer verwenden')}</label>
         {#if genUniformPassword}
           <label><span>{t('Passwort')}</span>

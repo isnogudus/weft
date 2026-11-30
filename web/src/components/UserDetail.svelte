@@ -3,13 +3,23 @@
   import { app } from '../lib/store.svelte.js'
   import { t, i18n } from '../lib/i18n.svelte.js'
   import ActivationLink from './ActivationLink.svelte'
+  import { formatExpiry } from '../lib/activation.js'
 
-  let { user, onClose, onEdit } = $props()
+  let { user, onClose, onEdit, onRename, onChanged } = $props()
+  // Renaming the admin's own entry would leave admin_dn pointing at nothing.
+  const isAdminEntry = (app.meta?.adminUid || '').toLowerCase() === user.uid.toLowerCase()
   let groups = $state([])
   const activationEnabled = !!app.meta?.activationEnabled
   let activation = $state(null) // freshly issued { token, expires }
   let issuing = $state(false)
   let error = $state('')
+  // What the directory notes about an outstanding link (activation_marker_attr);
+  // a link issued just now in this dialog is newer than what the list loaded.
+  const markerEnabled = !!app.meta?.activationMarker
+  const pending = $derived(
+    !markerEnabled ? null
+      : activation ? { expires: activation.expires, expired: false }
+        : user.pendingActivation || null)
 
   // A new link replaces whatever the user could log in with before -- their
   // password or an earlier link -- which is why it asks first.
@@ -19,6 +29,7 @@
     error = ''
     try {
       activation = await api.post(`/users/${user.uid}/activation`)
+      onChanged?.()
     } catch (err) {
       error = err.message || t('Fehlgeschlagen.')
     } finally {
@@ -78,6 +89,19 @@
               <tr><th>{attrLabel(a)}</th><td>{extraDisplay(a, user.extra[a.attr])}</td></tr>
             {/if}
           {/each}
+          {#if pending}
+            <tr>
+              <th>{t('Aktivierung')}</th>
+              <td>
+                {#if pending.expired}
+                  <span class="error" style="margin:0">{t('Nicht aktiviert, Link abgelaufen am {date}', { date: formatExpiry(pending.expires, i18n.lang) })}</span>
+                  <div class="muted">{t('Mit diesem Konto kann sich niemand anmelden. Neuen Link erzeugen, ein Passwort setzen oder den Benutzer löschen.')}</div>
+                {:else}
+                  {t('Nicht aktiviert, Link gültig bis {date}', { date: formatExpiry(pending.expires, i18n.lang) })}
+                {/if}
+              </td>
+            </tr>
+          {/if}
         </tbody>
       </table>
     </div>
@@ -104,6 +128,9 @@
     <div class="row" style="justify-content:flex-end; margin-top:1rem">
       {#if activationEnabled}
         <button onclick={issueActivation} disabled={issuing}>{activation ? t('Neuen Link erzeugen') : t('Aktivierungslink erzeugen')}</button>
+      {/if}
+      {#if !isAdminEntry}
+        <button onclick={() => onRename(user)}>{t('Umbenennen')}</button>
       {/if}
       <button onclick={() => onEdit(user)}>{t('Bearbeiten')}</button>
       <button class="primary" onclick={onClose}>{t('Schließen')}</button>

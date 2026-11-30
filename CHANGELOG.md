@@ -4,6 +4,68 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+Upgrading from 0.6.0: no configuration change is required. To see who has
+not activated yet, set `activation_marker_attr` and give users write access
+to that attribute in their own entry (see Added). Links issued before that
+carry no marker; they keep working and are simply not shown as pending.
+
+### Added
+- **Pending activations.** With `activation_marker_attr`
+  (`WEFT_ACTIVATION_MARKER_ATTR`, Helm: `weft.activation.markerAttr`) weft
+  notes an outstanding activation link in the user's entry, as one value of
+  the named attribute (`weft-activation:<expiry>`; no token, display only).
+  The user list marks such users as "not activated" or "link expired",
+  counts them and can show only them; the user details say until when the
+  link is valid. The admin writes the marker when issuing a link; the user
+  removes it in the same modify that sets their password on activation, and
+  the admin does when setting a password through weft. That takes one more
+  `by self` write rule on the directory server, for this attribute -- see
+  "Pending activations" in the README for the ldapd and OpenLDAP lines.
+  Without the rule activation still works and weft logs a warning; the marker
+  then stays until the admin sets a password or issues a new link.
+  - API: users carry `pendingActivation: { expires, expired }` while their
+    link is outstanding, `GET /api/users?pending=1` lists only those, and
+    `GET /api/meta` reports `activationMarker`.
+  - `-dev` marks pending activations (in `businessCategory`) without setup.
+- **Test data for a single new user.** With `enable_test_user_generator`
+  the "new user" dialog has a "fill in test data" button. It fills the fields
+  still empty the way the import wizard's generator does for whole blocks:
+  made-up values for the configured extra attributes, and from the first and
+  last name the display name and the uid (`anna_m007`), numbered after the
+  highest one already in the directory for that name.
+  For extra attributes with configured options the generator, here and in
+  the import wizard, now picks one of those instead of a value the review
+  would flag.
+- **Mail addresses for test users.** `test_user_mail_domain`
+  (`WEFT_TEST_USER_MAIL_DOMAIN`) names the parent of the test domains, one
+  per German state. Generated test users then get
+  `<givenname>.<surname>@<state>.<domain>`, e.g.
+  `anna.mueller@bayern.test.example.org`, matching their state (`st`) where
+  that attribute is configured. This applies to the "fill in test data"
+  button and to the import wizard's generator; a mail domain typed into the
+  wizard still wins and applies to the whole block. `GET /api/meta` reports
+  the domain as `testUserMailDomain` while the generator is enabled.
+- **Renaming a user from the UI.** The user details offer "Rename", for what
+  so far only `POST /api/users/{uid}/rename` could do. The dialog warns that
+  applications keying their accounts on the uid see a rename as one account
+  deleted and another created -- mailbox, files and permissions tied to the
+  old name do not move along -- and asks the admin to confirm having checked.
+  It also says that `homeDirectory` stays as it is, and shows the new
+  activation link when the rename replaced an outstanding one. The admin's
+  own entry is not offered for renaming.
+
+### Fixed
+- **Renaming a user no longer silently loses their activation link** where
+  weft can know about it. The uid is part of what a link's bind password is
+  derived from, so a rename has always invalidated an outstanding link --
+  0.6.0 did that without a word. With `activation_marker_attr`,
+  `POST /api/users/{uid}/rename` now issues a new link for the new uid and
+  returns it (`{ ok, activation }`), or says `activationLost: true` if it
+  could not. Without the marker weft still cannot know; the README and the
+  rename dialog now say so.
+
 ## [0.6.0] - 2026-11-29
 
 Upgrading from 0.5.0: no configuration change is required, and nothing in the

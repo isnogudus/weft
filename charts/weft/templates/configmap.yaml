@@ -32,6 +32,9 @@ data:
   {{- with $w.activation.linkTtl }}
   WEFT_ACTIVATION_LINK_TTL: {{ . | quote }}
   {{- end }}
+  {{- with $w.activation.markerAttr }}
+  WEFT_ACTIVATION_MARKER_ATTR: {{ . | quote }}
+  {{- end }}
   {{- if include "weft.hasCaCert" . }}
   WEFT_CA_CERT_FILE: /etc/weft/ca/{{ $w.caCert.key }}
   {{- end }}
