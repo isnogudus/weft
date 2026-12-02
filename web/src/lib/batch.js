@@ -3,20 +3,37 @@
 // click would send, one after the other, so the server needs no second code
 // path and every user gets its own answer.
 
-const PAGE_SIZE = 200 // the largest page GET /users hands out
-
-// fetchAllUsers pages through GET /users until every match is collected.
-// query is a URL query string without the paging parameters ("pending=expired").
+// fetchAllUsers collects every user GET /users matches, in one request
+// (all=1). Paging through the list instead would be slow for no gain: the
+// server binds to the directory and reads all users for every page it is
+// asked for, so ten pages cost ten times one. query is a URL query string
+// without paging parameters ("pending=expired", "q=anna").
 export async function fetchAllUsers(get, query = '') {
-  const out = []
-  for (let page = 1; ; page++) {
-    const params = new URLSearchParams(query)
-    params.set('page', String(page))
-    params.set('pageSize', String(PAGE_SIZE))
-    const resp = await get('/users?' + params)
-    out.push(...resp.users)
-    if (resp.users.length === 0 || out.length >= resp.total) return out
+  const params = new URLSearchParams(query)
+  params.set('all', '1')
+  const resp = await get('/users?' + params)
+  return resp.users || []
+}
+
+const LOOKUP_KINDS = ['uids', 'uidPrefixes', 'mails', 'uidNumbers']
+const LOOKUP_CHUNK = 500 // keys per request; the server takes up to 2000
+
+// lookupUsers asks the directory which users hold one of the given uids, uid
+// prefixes, mail addresses or uidNumbers (POST /users/lookup) and returns
+// them, each once. The server searches for exactly these values, so the cost
+// follows the size of the question, not the size of the directory. A large
+// question goes out in several requests.
+export async function lookupUsers(post, keys) {
+  const flat = []
+  for (const kind of LOOKUP_KINDS) for (const v of keys[kind] || []) flat.push([kind, v])
+  const byUid = new Map()
+  for (let i = 0; i < flat.length; i += LOOKUP_CHUNK) {
+    const body = { uids: [], uidPrefixes: [], mails: [], uidNumbers: [] }
+    for (const [kind, v] of flat.slice(i, i + LOOKUP_CHUNK)) body[kind].push(v)
+    const resp = await post('/users/lookup', body)
+    for (const u of resp.users || []) byUid.set(u.uid, u)
   }
+  return [...byUid.values()]
 }
 
 // runEach calls fn for every item in turn and sorts the outcomes: ok holds

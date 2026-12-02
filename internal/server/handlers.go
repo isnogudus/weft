@@ -326,6 +326,7 @@ func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 		Reachable: reachable,
 		AdminUID:  s.cfg.AdminUID,
 		AdminDN:   s.cfg.AdminBindDN(),
+		Version:   s.version,
 	})
 }
 
@@ -366,6 +367,11 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	// accounts.
 	pending := r.URL.Query().Get("pending")
 	lockedOnly := r.URL.Query().Get("locked") == "1"
+	// all=1 hands out every match in one answer. Each request costs a bind and
+	// a search over all users whatever page it asks for, so a client that
+	// needs the whole list -- the import wizard checking for collisions --
+	// must not page through it: that multiplies the cost by the page count.
+	all := r.URL.Query().Get("all") == "1"
 	s.withConn(w, r, func(c directory.Conn) {
 		// LDAP has no offset-based pagination (see ldapclient.ListUsers): the
 		// full (term-filtered) result set is fetched and sorted server-side as
@@ -405,6 +411,9 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 			return false
 		})
 		total := len(us)
+		if all {
+			page, pageSize = 1, max(total, 1)
+		}
 		start := (page - 1) * pageSize
 		if start > total {
 			start = total

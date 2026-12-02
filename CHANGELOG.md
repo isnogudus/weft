@@ -55,6 +55,10 @@ All notable changes to this project are documented here. The format is based on
 - **A new activation link is the first thing in the user details.** It
   used to appear below the groups, out of sight on a small screen. It now
   sits at the top in a highlighted box, and the dialog scrolls there.
+- **The login page shows weft's version**, e.g. "weft v0.8.0". It comes with
+  the pre-login status and is therefore visible to anyone who can reach the
+  login page.
+  - API: `version` in `GET /api/setup/status`.
 - **"Refresh" in the user list and in the user details.** The list fetches
   its rows and counts anew and keeps search, filter and page, which a reload
   of the browser page would drop. In the details it shows whether a link has
@@ -76,6 +80,23 @@ All notable changes to this project are documented here. The format is based on
   tags `latest` and `<major>.<minor>` stay on the last full release.
 
 ### Fixed
+- **The import wizard no longer loads every user before its review.** To
+  tell whether its rows collide with anything it paged through the whole
+  user list, 200 at a time, and every page made the server bind and read all
+  users again: with 11000 users that was 55 binds and 55 full searches,
+  about eight seconds against a local slapd. For up to 400 values it now
+  asks the directory for exactly the uids, mail addresses and uidNumbers of
+  its rows and gets the matches back, and an edit in the review asks again
+  for what it brought in. A block of 100 test users among 11000 takes 75 ms
+  that way, and 1 ms with an index on `uid` (see README, "OpenLDAP"). A
+  larger import reads the user list once, in one request, which is cheaper
+  than hundreds of search terms in a directory without that index.
+  - API: `POST /api/users/lookup` with `{ uids, uidPrefixes, mails,
+    uidNumbers }` returns the users matching any of them (admin only, up to
+    2000 keys per request).
+- The test data for a single user and the "expired links" dialog fetch
+  their users in one request instead of page by page.
+  - API: `all=1` on `GET /api/users` returns every match in one answer.
 - Attribute names in the directory's answers are matched without regard to
   case. A server answers with its schema's spelling (`businessCategory`); a
   different spelling in `activation_marker_attr`, `mail_attr` or a

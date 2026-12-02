@@ -1,30 +1,56 @@
 import { describe, expect, it } from 'vitest'
-import { fetchAllUsers, runEach } from './batch.js'
+import { fetchAllUsers, lookupUsers, runEach } from './batch.js'
 
 describe('fetchAllUsers', () => {
-  it('collects every page and keeps the query', async () => {
+  it('asks once for everything and keeps the query', async () => {
     const all = Array.from({ length: 450 }, (_, i) => ({ uid: 'u' + i }))
     const calls = []
     const get = async (path) => {
       calls.push(path)
-      const q = new URLSearchParams(path.split('?')[1])
-      const page = Number(q.get('page'))
-      const size = Number(q.get('pageSize'))
-      return { users: all.slice((page - 1) * size, page * size), total: all.length }
+      return { users: all, total: all.length }
     }
     const got = await fetchAllUsers(get, 'pending=expired')
     expect(got).toHaveLength(450)
-    expect(calls).toHaveLength(3)
-    expect(calls.every((c) => c.includes('pending=expired'))).toBe(true)
+    expect(calls).toHaveLength(1)
+    const q = new URLSearchParams(calls[0].split('?')[1])
+    expect(q.get('all')).toBe('1')
+    expect(q.get('pending')).toBe('expired')
+    expect(q.has('page')).toBe(false)
   })
-  it('stops on an empty result', async () => {
+  it('returns an empty list for no match', async () => {
     expect(await fetchAllUsers(async () => ({ users: [], total: 0 }))).toEqual([])
+    expect(await fetchAllUsers(async () => ({ total: 0 }))).toEqual([])
   })
-  it('stops when the list shrinks while paging', async () => {
-    // total says 400, but the second page comes back empty
-    const get = async (path) =>
-      path.includes('page=1&') ? { users: Array(200).fill({}), total: 400 } : { users: [], total: 200 }
-    expect(await fetchAllUsers(get)).toHaveLength(200)
+})
+
+describe('lookupUsers', () => {
+  it('posts the keys and returns each user once', async () => {
+    const calls = []
+    const post = async (path, body) => {
+      calls.push([path, body])
+      return { users: [{ uid: 'anna' }, { uid: 'bert' }] }
+    }
+    const got = await lookupUsers(post, { uids: ['anna'], mails: ['b@example.org'] })
+    expect(calls).toEqual([['/users/lookup', { uids: ['anna'], uidPrefixes: [], mails: ['b@example.org'], uidNumbers: [] }]])
+    expect(got.map((u) => u.uid)).toEqual(['anna', 'bert'])
+  })
+  it('splits a large question and merges the answers', async () => {
+    const uids = Array.from({ length: 1100 }, (_, i) => 'u' + i)
+    const sizes = []
+    const post = async (_path, body) => {
+      const n = body.uids.length + body.uidPrefixes.length + body.mails.length + body.uidNumbers.length
+      sizes.push(n)
+      // u0 is reported by every request; it must come back once
+      return { users: [{ uid: 'u0' }, ...body.mails.map((m) => ({ uid: 'owner-of-' + m }))] }
+    }
+    const got = await lookupUsers(post, { uids, mails: ['x@example.org'] })
+    expect(sizes).toEqual([500, 500, 101])
+    expect(got.map((u) => u.uid).sort()).toEqual(['owner-of-x@example.org', 'u0'])
+  })
+  it('asks nothing for no keys', async () => {
+    let asked = 0
+    expect(await lookupUsers(async () => { asked++; return { users: [] } }, {})).toEqual([])
+    expect(asked).toBe(0)
   })
 })
 

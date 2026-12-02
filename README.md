@@ -163,6 +163,21 @@ activation sets the password but leaves the marker behind (logged). To keep
 what an unconfigured database allowed, end the list with
 `access to * by * read`.
 
+**Index what weft searches for.** Before an import weft asks which of the
+new uids, mail addresses and uidNumbers are taken. Without an index slapd
+compares every user with every value asked for; with one the answer does not
+depend on the size of the directory (100 uids among 11000 users: 75 ms
+without, 1 ms with). In `slapd.conf`, in the section of the database:
+
+```
+index objectClass,uid,mail,uidNumber eq
+```
+
+Name the attributes weft is configured with (`user_id_attr`, `mail_attr`,
+`mail_alias_attr`). An index added to an existing database has to be built
+once, with slapd stopped: `slapindex -f /path/to/slapd.conf uid mail
+uidNumber`, run as the user slapd runs as.
+
 The rootdn bypasses ACLs and needs no rule. `{1}` grants authenticated users
 read (needed for the UI's own-profile and group views); tighten `by users read`
 to `by self read` if users must not see each other. Anonymous needs nothing
@@ -961,6 +976,7 @@ GET/POST /users        GET/PUT/DELETE /users/{uid}
 POST /users/{uid}/password    POST /users/{uid}/rename    GET /users/{uid}/groups
 POST /users/{uid}/activation  GET  /password/suggest      POST /activate
 POST /users/{uid}/lock        POST /users/{uid}/unlock
+POST /users/import            POST /users/lookup
 GET/POST /groups       DELETE /groups/{cn}
 POST /groups/{cn}/members     DELETE /groups/{cn}/members/{uid}
 ```
@@ -968,8 +984,9 @@ POST /groups/{cn}/members     DELETE /groups/{cn}/members/{uid}
 `/users*`, `/groups*`, `/password/suggest` and `/setup/bootstrap` are
 admin-only; `/me*` is available to every authenticated user. Besides `/login`,
 the unauthenticated endpoints are `GET /setup/status` — reachability plus the
-admin identity for the login screen, `{ reachable, adminUid, adminDn }`,
-nothing about the directory's contents —, `GET /healthz` (see below) and
+admin identity and weft's version for the login screen,
+`{ reachable, adminUid, adminDn, version }`, nothing about the directory's
+contents —, `GET /healthz` (see below) and
 `POST /activate`.
 
 `POST /users` (and each row of `POST /users/import`) takes `password` as
@@ -999,7 +1016,19 @@ format weft does not lock. A locked user carries `locked: true`.
 
 `GET /users` supports `q` (search term), `page` (1-based, default 1) and
 `pageSize` (default 25, max 200), returning
-`{ users, total, page, pageSize, counts }`. `counts` is
+`{ users, total, page, pageSize, counts }`. `all=1` returns every match in one
+answer instead of a page — every request reads all users from the directory
+whatever page it asks for, so a client that needs them all should ask once.
+A client that only needs to know whether certain names are taken should not
+ask for all users at all: `POST /users/lookup` takes
+`{ uids, uidPrefixes, mails, uidNumbers }` (up to 2000 keys) and returns
+`{ users }`, everyone matching at least one of them. The directory is searched
+for exactly these values; `mails` matches primary addresses and aliases. The
+import wizard uses it to find collisions before its review, as long as it has
+at most 400 values to ask about; a larger import reads the list once with
+`all=1`, which a directory without an index on uid and mail answers faster
+than hundreds of search terms.
+`counts` is
 `{ pending, expired, locked }` over everything `q` matches, whatever status
 filter narrows the page. `locked=1` lists locked accounts only.
 With `activation_marker_attr`, a user whose activation link is outstanding

@@ -1,5 +1,6 @@
 <script>
   import { api, suggestPassword } from '../lib/api.js'
+  import { fetchAllUsers } from '../lib/batch.js'
   import { app } from '../lib/store.svelte.js'
   import { t, i18n } from '../lib/i18n.svelte.js'
   import ActivationLink from './ActivationLink.svelte'
@@ -141,14 +142,8 @@
   // 0 if the directory cannot be asked -- the server still refuses a taken uid.
   async function nextTestNumber(given, surname) {
     try {
-      const q = encodeURIComponent(testUserUidPrefix(given, surname))
-      let uids = []
-      for (let page = 1; ; page++) {
-        const resp = await api.get(`/users?q=${q}&page=${page}&pageSize=200`)
-        uids = uids.concat(resp.users.map((u) => u.uid))
-        if (uids.length >= resp.total || resp.users.length === 0) break
-      }
-      return nextTestUserNumber(given, surname, uids)
+      const users = await fetchAllUsers(api.get, new URLSearchParams({ q: testUserUidPrefix(given, surname) }).toString())
+      return nextTestUserNumber(given, surname, users.map((u) => u.uid))
     } catch {
       return 0
     }

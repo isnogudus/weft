@@ -374,6 +374,77 @@ func (c *conn) ListUsers(_ context.Context, term string) ([]directory.User, erro
 	return out, nil
 }
 
+// findTermsPerSearch bounds the filter of one search in FindUsers; a query
+// with more keys becomes several searches on the same connection.
+//
+// Fewer searches are better: a server without an index on the attributes
+// walks through every user once per search, so four searches of 50 terms cost
+// more than one of 200 (190 ms against 120 ms with 11000 users in slapd). With
+// OpenLDAP the limit is therefore generous -- slapd took 2000 terms in one
+// filter without complaint. For ldapd it stays small: how large a request it
+// accepts has not been verified.
+func (c *conn) findTermsPerSearch() int {
+	if c.d.cfg.Directory == config.DirectoryOpenLDAP {
+		return 500
+	}
+	return 50
+}
+
+// findFilters returns the search filters that together match the users of q.
+func (c *conn) findFilters(q directory.UserQuery) []string {
+	var terms []string
+	add := func(attr, value, suffix string) {
+		if value != "" {
+			terms = append(terms, "("+attr+"="+ldap.EscapeFilter(value)+suffix+")")
+		}
+	}
+	for _, v := range q.UIDs {
+		add(c.d.cfg.UserIDAttr, v, "")
+	}
+	for _, v := range q.UIDPrefixes {
+		add(c.d.cfg.UserIDAttr, v, "*")
+	}
+	for _, v := range q.Mails {
+		add(c.d.cfg.MailAttr, v, "")
+		if c.d.cfg.MailAliasAttr != "" {
+			add(c.d.cfg.MailAliasAttr, v, "")
+		}
+	}
+	for _, n := range q.UIDNumbers {
+		add("uidNumber", strconv.Itoa(n), "")
+	}
+	var filters []string
+	for len(terms) > 0 {
+		n := min(len(terms), c.findTermsPerSearch())
+		filters = append(filters, "(&(objectClass=inetOrgPerson)(|"+strings.Join(terms[:n], "")+"))")
+		terms = terms[n:]
+	}
+	return filters
+}
+
+func (c *conn) FindUsers(_ context.Context, q directory.UserQuery) ([]directory.User, error) {
+	out := []directory.User{}
+	seen := map[string]bool{}
+	for _, filter := range c.findFilters(q) {
+		req := ldap.NewSearchRequest(
+			c.d.cfg.PeopleDN(), ldap.ScopeSingleLevel, ldap.NeverDerefAliases, 0, 0, false,
+			filter, c.userSearchAttrs(), nil)
+		res, err := c.search(req)
+		if err != nil {
+			return nil, mapErr(err)
+		}
+		for _, e := range res.Entries {
+			// A user matching keys of two searches is reported once.
+			if dn := strings.ToLower(e.DN); !seen[dn] {
+				seen[dn] = true
+				out = append(out, *c.parseUser(e))
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UID < out[j].UID })
+	return out, nil
+}
+
 func (c *conn) GetUser(_ context.Context, uid string) (*directory.User, error) {
 	req := ldap.NewSearchRequest(
 		c.d.cfg.UserDN(uid), ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 0, false,

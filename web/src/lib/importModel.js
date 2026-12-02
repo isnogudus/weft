@@ -199,6 +199,46 @@ export function resolveUids(fields, existingUsers) {
   return { derived, suffixed }
 }
 
+// lookupKeys lists what the directory has to be asked about before these rows
+// can be judged (POST /users/lookup): the uids they want, the addresses and
+// uidNumbers they carry. Nothing else in the directory can collide with them,
+// so nothing else needs to be fetched.
+//
+// A row without a uid of its own gets one derived from the name, and a
+// namesake in the directory pushes it on to "name2", "name3" ... Which of
+// those are free is only known with every uid that starts like the name, so
+// such a row asks for a prefix instead of one uid.
+//
+// opts.mails = false leaves the addresses out: a batch that may share
+// addresses (generated test users, see buildContext) is not checked against
+// the addresses in the directory, so there is nothing to ask about them.
+export function lookupKeys(fields, opts = {}) {
+  const withMails = opts.mails !== false
+  const uids = new Set()
+  const uidPrefixes = new Set()
+  const mails = new Set()
+  const uidNumbers = new Set()
+  for (const f of fields) {
+    const derived = !f.uid || (f.uidBase && !f.uidManual)
+    if (derived) {
+      const base = deriveUid(f.givenName, f.sn)
+      if (base) uidPrefixes.add(uidLookupPrefix(base))
+    } else {
+      uids.add(f.uid)
+    }
+    if (withMails && f.mail) mails.add(f.mail.toLowerCase())
+    const n = Number(f.uidNumber)
+    if (f.uidNumber && Number.isInteger(n) && n > 0) uidNumbers.add(n)
+  }
+  return { uids: [...uids], uidPrefixes: [...uidPrefixes], mails: [...mails], uidNumbers: [...uidNumbers] }
+}
+
+// uidLookupPrefix returns what every uid nextFreeUid can make of base starts
+// with: the base itself, cut to leave room for a suffix of up to four digits.
+export function uidLookupPrefix(base) {
+  return base.slice(0, 28).replace(/[.-]+$/, '')
+}
+
 export function userHasAddress(user, mail) {
   const m = mail.toLowerCase()
   return [user.mail?.mail, ...(user.mail?.aliases ?? [])]

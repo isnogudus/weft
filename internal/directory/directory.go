@@ -84,6 +84,11 @@ type Conn interface {
 	// ListUsers returns all users. The optional substring term filters on uid,
 	// cn and displayName (case-insensitive); empty term returns everything.
 	ListUsers(ctx context.Context, term string) ([]User, error)
+	// FindUsers returns the users matching at least one key of q, sorted by
+	// uid. It is how to ask "are these names, addresses or numbers taken?"
+	// without reading the whole directory: the server is asked for the
+	// matches only. An empty query finds nobody.
+	FindUsers(ctx context.Context, q UserQuery) ([]User, error)
 	GetUser(ctx context.Context, uid string) (*User, error)
 	// CreateUser adds the user with the given pre-hashed userPassword value
 	// (e.g. "{CRYPT}$2b$..."). hashedPassword must not be empty. A non-zero

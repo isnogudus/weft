@@ -25,6 +25,7 @@
       app.reachable = status.reachable
       app.adminUid = status.adminUid || 'admin'
       app.adminDn = status.adminDn || ''
+      app.version = status.version || ''
       if (status.reachable) {
         await loadSession()
       }

@@ -29,12 +29,13 @@ type healthDTO struct {
 }
 
 // setupStatusDTO is the pre-login answer: reachability plus the admin identity
-// shown on the login screen. It says nothing about the directory's contents --
-// weft performs no unauthenticated reads.
+// and weft's version, both shown on the login screen. It says nothing about
+// the directory's contents -- weft performs no unauthenticated reads.
 type setupStatusDTO struct {
 	Reachable bool   `json:"reachable"`
 	AdminUID  string `json:"adminUid"`
 	AdminDN   string `json:"adminDn"`
+	Version   string `json:"version,omitempty"`
 }
 
 type posixDTO struct {
@@ -290,6 +291,21 @@ type updateUserReq struct {
 type importRowReq struct {
 	Row int `json:"row"`
 	createUserReq
+}
+
+// lookupUsersReq asks which users already hold one of these names, addresses
+// or numbers (POST /users/lookup): the import wizard's question, answered
+// without handing out the whole directory.
+type lookupUsersReq struct {
+	UIDs        []string `json:"uids"`
+	UIDPrefixes []string `json:"uidPrefixes"`
+	Mails       []string `json:"mails"`
+	UIDNumbers  []int    `json:"uidNumbers"`
+}
+
+// lookupUsersDTO lists every user matching at least one key of the request.
+type lookupUsersDTO struct {
+	Users []userDTO `json:"users"`
 }
 
 type importReq struct {

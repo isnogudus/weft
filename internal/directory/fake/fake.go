@@ -257,6 +257,58 @@ func (c *conn) ListUsers(_ context.Context, term string) ([]directory.User, erro
 	return out, nil
 }
 
+func (c *conn) FindUsers(_ context.Context, q directory.UserQuery) ([]directory.User, error) {
+	c.f.mu.Lock()
+	defer c.f.mu.Unlock()
+	out := []directory.User{}
+	for _, u := range c.f.users {
+		if matchesQuery(u, q) {
+			out = append(out, *c.view(u))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UID < out[j].UID })
+	return out, nil
+}
+
+// matchesQuery reports whether u matches at least one key of q, comparing
+// without regard to case as a directory does.
+func matchesQuery(u *directory.User, q directory.UserQuery) bool {
+	uid := strings.ToLower(u.UID)
+	for _, v := range q.UIDs {
+		if v != "" && strings.EqualFold(u.UID, v) {
+			return true
+		}
+	}
+	for _, v := range q.UIDPrefixes {
+		if v != "" && strings.HasPrefix(uid, strings.ToLower(v)) {
+			return true
+		}
+	}
+	if u.Mail != nil {
+		for _, v := range q.Mails {
+			if v == "" {
+				continue
+			}
+			if strings.EqualFold(u.Mail.Mail, v) {
+				return true
+			}
+			for _, a := range u.Mail.Aliases {
+				if strings.EqualFold(a, v) {
+					return true
+				}
+			}
+		}
+	}
+	if u.POSIX != nil {
+		for _, n := range q.UIDNumbers {
+			if u.POSIX.UIDNumber == n {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // view returns a copy of u as this connection sees it. Whether the account is
 // locked is read from userPassword, which only the admin can read.
 func (c *conn) view(u *directory.User) *directory.User {

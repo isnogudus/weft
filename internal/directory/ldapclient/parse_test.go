@@ -1,6 +1,8 @@
 package ldapclient
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,5 +96,64 @@ func TestUserSearchAttrs(t *testing.T) {
 	user := (&conn{d: d}).userSearchAttrs()
 	if hasValue(user, "userPassword") {
 		t.Errorf("a user's search must not ask for userPassword: %v", user)
+	}
+}
+
+// FindUsers asks the server for the matches of a handful of keys instead of
+// reading every user. The keys come from an uploaded file: they are escaped,
+// and a long list is split so that no single search grows without bound.
+func TestFindFilters(t *testing.T) {
+	cfg := config.Default()
+	cfg.MailAliasAttr = "mailAlias"
+	c := &conn{d: &Directory{cfg: cfg}, admin: true}
+
+	got := c.findFilters(directory.UserQuery{
+		UIDs:        []string{"anna", "", "a*)(uid=*"},
+		UIDPrefixes: []string{"max.muster"},
+		Mails:       []string{"anna@example.org"},
+		UIDNumbers:  []int{10001},
+	})
+	want := []string{"(&(objectClass=inetOrgPerson)(|" +
+		`(uid=anna)(uid=a\2a\29\28uid=\2a)` +
+		"(uid=max.muster*)" +
+		"(mail=anna@example.org)(mailAlias=anna@example.org)" +
+		"(uidNumber=10001)))"}
+	if len(got) != 1 || got[0] != want[0] {
+		t.Fatalf("filters = %q\nwant      %q", got, want)
+	}
+
+	if f := c.findFilters(directory.UserQuery{}); len(f) != 0 {
+		t.Errorf("empty query: %q", f)
+	}
+
+	// Without a separate alias attribute the aliases are further values of
+	// the mail attribute, and one term covers both.
+	cfg.MailAliasAttr = ""
+	c = &conn{d: &Directory{cfg: cfg}}
+	if f := c.findFilters(directory.UserQuery{Mails: []string{"a@b.c"}}); len(f) != 1 || f[0] != "(&(objectClass=inetOrgPerson)(|(mail=a@b.c)))" {
+		t.Errorf("mail only: %q", f)
+	}
+
+	// 120 keys become three searches on ldapd, whose limits are unverified ...
+	var uids []string
+	for i := range 120 {
+		uids = append(uids, fmt.Sprintf("user%03d", i))
+	}
+	fs := c.findFilters(directory.UserQuery{UIDs: uids})
+	if len(fs) != 3 {
+		t.Fatalf("ldapd: %d filters for 120 keys", len(fs))
+	}
+	if n := strings.Count(fs[0], "(uid="); n != 50 {
+		t.Errorf("first filter holds %d terms", n)
+	}
+	if n := strings.Count(fs[2], "(uid="); n != 20 {
+		t.Errorf("last filter holds %d terms", n)
+	}
+	// ... and one on OpenLDAP: without an index every search walks through
+	// all users, so fewer searches are cheaper.
+	cfg.Directory = config.DirectoryOpenLDAP
+	c = &conn{d: &Directory{cfg: cfg}}
+	if fs := c.findFilters(directory.UserQuery{UIDs: uids}); len(fs) != 1 || strings.Count(fs[0], "(uid=") != 120 {
+		t.Errorf("openldap: %d filters for 120 keys", len(fs))
 	}
 }

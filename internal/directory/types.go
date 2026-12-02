@@ -6,6 +6,21 @@ import "time"
 // schema detail; the directory implementation maps them to ldapd objectClasses
 // and attributes. See README for the concrete attribute mapping.
 
+// UserQuery names the users FindUsers looks for: every user that matches at
+// least one of its keys. Values are compared the way the directory compares
+// them, without regard to case. Empty strings are ignored.
+type UserQuery struct {
+	UIDs        []string // the uid is exactly this
+	UIDPrefixes []string // the uid starts with this
+	Mails       []string // the primary address or an alias is this
+	UIDNumbers  []int    // the POSIX uidNumber is this
+}
+
+// Keys returns the number of keys in the query.
+func (q UserQuery) Keys() int {
+	return len(q.UIDs) + len(q.UIDPrefixes) + len(q.Mails) + len(q.UIDNumbers)
+}
+
 // User is a directory user. The base profile is inetOrgPerson; the optional
 // POSIX and Mail profiles can be switched on per user.
 type User struct {

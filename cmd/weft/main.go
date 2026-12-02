@@ -131,6 +131,7 @@ func runSingle(cfg config.Config, dev bool, devRootpw string, assets fs.FS) erro
 	}
 
 	srv := server.New(cfg, dir, assets)
+	srv.SetVersion(version)
 	defer srv.Close()
 
 	ln, err := listen(cfg)
@@ -203,6 +204,7 @@ func runWorker(cfg config.Config, assets fs.FS) error {
 	}
 
 	srv := server.New(cfg, dir, assets)
+	srv.SetVersion(version)
 	defer srv.Close()
 
 	ln, err := wrapTLS(cfg, w.Listener)

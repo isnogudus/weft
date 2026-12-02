@@ -1,10 +1,12 @@
 <script>
   import { api, suggestPassword } from '../lib/api.js'
+  import { onDestroy } from 'svelte'
+  import { fetchAllUsers, lookupUsers } from '../lib/batch.js'
   import { app } from '../lib/store.svelte.js'
   import { t, i18n, serverMsg } from '../lib/i18n.svelte.js'
   import { parseCSV, csvObjectUrl, LINKS_CSV, PASSWORDS_CSV } from '../lib/csv.js'
   import {
-    CORE_TARGETS, autoMap, buildContext, byteLen, detectHeaderRow,
+    CORE_TARGETS, autoMap, buildContext, byteLen, detectHeaderRow, lookupKeys,
     resolveUids, rowsToFields, toRowPayload, userHasAddress, validateRow,
   } from '../lib/importModel.js'
   import { activationLink } from '../lib/activation.js'
@@ -53,14 +55,31 @@
   const linkMode = $derived(activationEnabled && !testUsers)
   let committing = $state(false)
   let progress = $state(0)
+  // What the directory holds under the uids, addresses and uidNumbers of the
+  // rows. For a handful of rows that is not every user: the server is asked
+  // for exactly these values (askDirectory), and asked again for what an edit
+  // brings in. A large import reads the user list once instead.
   let existingUsers = []
   let usersByUid = new Map()
+  let asked = newAsked()
+  let askedAll = false // the whole user list is loaded; nothing is left to ask
+  function newAsked() {
+    return { uids: new Set(), uidPrefixes: new Set(), mails: new Set(), uidNumbers: new Set() }
+  }
+  // Up to this many values the directory is asked for the values themselves.
+  // With an index on uid and mail that costs next to nothing whatever the
+  // number. Without one the server compares every user with every value, and
+  // from a few hundred values on it is cheaper to read the whole list once.
+  // Measured against slapd with 11000 users: with an index 1 ms for 200
+  // values and 2 ms for 1000; without, 120 ms and 500 ms; reading every user
+  // 145 ms, before handing them all to the browser.
+  const LOOKUP_LIMIT = 400
   // Generated test users intentionally may share one mail address (several
   // logins for the same real developer/tester) -- validateRow relaxes its
   // mail-uniqueness checks for the batch when this is set.
   let allowDuplicateMail = $state(false)
 
-  // finalizeRows is busy paging through the existing users.
+  // finalizeRows is busy asking the directory about the rows.
   let finalizing = $state(false)
 
   // done step
@@ -157,22 +176,6 @@
     }))
   }
 
-  // fetchAllUsers pages through GET /users to collect every existing user --
-  // the import wizard needs the full set for collision detection, unlike the
-  // Users.svelte table view, which intentionally only shows one page.
-  async function fetchAllUsers() {
-    const pageSize = 200
-    let page = 1
-    let all = []
-    for (;;) {
-      const resp = await api.get(`/users?page=${page}&pageSize=${pageSize}`)
-      all = all.concat(resp.users)
-      if (all.length >= resp.total || resp.users.length === 0) break
-      page++
-    }
-    return all
-  }
-
   // finalizeRows takes fields from either entry mode (parsed file or
   // generated) and runs the shared uid-collision resolution and validation
   // before showing the review table. Rows without a password stay without
@@ -180,8 +183,12 @@
   async function finalizeRows(fields) {
     finalizing = true
     try {
-      existingUsers = await fetchAllUsers()
-      usersByUid = new Map(existingUsers.map((u) => [u.uid, u]))
+      // A fresh review starts from what the directory says now.
+      existingUsers = []
+      usersByUid = new Map()
+      asked = newAsked()
+      askedAll = false
+      await askDirectory(fields)
       const derivedFlags = fields.map((f) => !f.uid)
       const resolved = resolveUids(fields, existingUsers)
       derivedCount = resolved.derived
@@ -198,7 +205,7 @@
         issuedPassword: '',
         lost: false,
       }))
-      revalidate()
+      validateRows()
       step = 'review'
     } catch (err) {
       error = err.message || t('Fehlgeschlagen.')
@@ -207,11 +214,59 @@
     }
   }
 
+  // askDirectory fetches what the directory holds under the uids, addresses
+  // and uidNumbers of fields, as far as it has not been asked before, and
+  // reports whether there was anything to ask.
+  async function askDirectory(fields) {
+    if (askedAll) return false
+    const want = lookupKeys(fields, { mails: !allowDuplicateMail })
+    const missing = {}
+    let n = 0
+    for (const kind of Object.keys(asked)) {
+      missing[kind] = want[kind].filter((v) => !asked[kind].has(v))
+      n += missing[kind].length
+    }
+    if (n === 0) return false
+    if (n > LOOKUP_LIMIT) {
+      existingUsers = await fetchAllUsers(api.get)
+      usersByUid = new Map(existingUsers.map((u) => [u.uid, u]))
+      askedAll = true
+      return true
+    }
+    const found = await lookupUsers(api.post, missing)
+    for (const kind of Object.keys(asked)) for (const v of missing[kind]) asked[kind].add(v)
+    for (const u of found) usersByUid.set(u.uid, u)
+    existingUsers = [...usersByUid.values()]
+    return true
+  }
+
+  // An edit in the review can bring in a uid, address or uidNumber the
+  // directory was not asked about. The row is judged at once with what is
+  // known, and again shortly after the typing stops, once the directory has
+  // answered. A failed question is not an error here: the import itself
+  // decides row by row.
+  let editCheck = null
+  function checkEditsSoon() {
+    clearTimeout(editCheck)
+    editCheck = setTimeout(async () => {
+      try {
+        const open = rows.filter((r) => r.result !== 'created').map((r) => r.f)
+        if (await askDirectory(open)) resolveAgain()
+      } catch { /* see above */ }
+    }, 400)
+  }
+  onDestroy(() => clearTimeout(editCheck))
+
   // reresolve re-runs the uid derivation/collision decision after an edit that
   // can change it (mail or name): a corrected mail may turn a suffixed
   // "Namensvetter" back into "same person -> skip", and vice versa. uids the
   // admin typed manually are left alone; committed rows too.
   function reresolve() {
+    resolveAgain()
+    checkEditsSoon()
+  }
+
+  function resolveAgain() {
     for (const r of rows) {
       if (r.derived && !r.f.uidManual && r.result !== 'created') {
         r.f.uid = ''
@@ -220,10 +275,16 @@
     }
     const res = resolveUids(rows.map((r) => r.f), existingUsers)
     suffixCount = res.suffixed
-    revalidate()
+    validateRows()
   }
 
+  // revalidate judges the rows after an edit that cannot change a derived uid.
   function revalidate() {
+    validateRows()
+    checkEditsSoon()
+  }
+
+  function validateRows() {
     const ctx = buildContext(meta ?? {}, existingUsers, groups, rows.map((r) => ({ ...r.f, password: r.password })), { allowDuplicateMail })
     rows.forEach((r, i) => {
       r.check = validateRow({ ...r.f, password: r.password }, ctx, { index: i })
@@ -312,7 +373,7 @@
   async function suggestFor(r) {
     try {
       r.password = await suggestPassword()
-      revalidate()
+      validateRows()
     } catch (err) {
       error = err.message || t('Fehlgeschlagen.')
     }
@@ -411,7 +472,7 @@
 
 {#snippet finalizingStatus()}
   {#if finalizing}
-    <p class="muted">{t('Lade bestehende Benutzer …')}</p>
+    <p class="muted">{t('Prüfe gegen das Verzeichnis …')}</p>
   {/if}
 {/snippet}
 
