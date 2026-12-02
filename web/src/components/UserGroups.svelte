@@ -40,7 +40,7 @@
         </tbody>
       </table>
     {/if}
-    <div class="row" style="justify-content:flex-end; margin-top:1rem">
+    <div class="modal-actions">
       <button onclick={onClose}>{t('Schließen')}</button>
     </div>
   </div>

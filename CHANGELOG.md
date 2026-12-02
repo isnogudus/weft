@@ -33,11 +33,23 @@ All notable changes to this project are documented here. The format is based on
   `weft-passwords.csv` (was `weft-passwoerter.csv`). The columns are
   unchanged.
 
+- **Dialog buttons stay in view.** The buttons of every dialog now sit in a
+  bar at its bottom edge while the content above scrolls, so a long form
+  such as "new user" no longer has to be scrolled to the end to be
+  submitted.
+- With activation links on and `activation_marker_attr` unset, the user list
+  and the user details now say that outstanding links are not recorded,
+  instead of showing nothing.
 - A tag with a pre-release part (`v0.8.0-rc1`) publishes a release candidate:
   its own image tag and chart version and a GitHub pre-release. The image
   tags `latest` and `<major>.<minor>` stay on the last full release.
 
 ### Fixed
+- Attribute names in the directory's answers are matched without regard to
+  case. A server answers with its schema's spelling (`businessCategory`); a
+  different spelling in `activation_marker_attr`, `mail_attr` or a
+  `[[user_attr]]` made weft read the attribute as empty -- for the marker,
+  no user ever showed as "not activated".
 - The API no longer renames the entry the admin logs in with (`403`), nor
   another user onto the admin uid (`409`). The UI never offered the first;
   a direct API call could do both, leaving the admin without an entry or

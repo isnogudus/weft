@@ -81,6 +81,17 @@ button.active { background: var(--accent); color: var(--accent-text); border-col
   display: grid; place-items: center; padding: 1rem; z-index: 10;
 }
 .modal { background: var(--panel); border-radius: var(--radius); padding: 1.3rem; width: 100%; max-width: 540px; max-height: 90vh; overflow: auto; }
+/* A dialog's buttons: the last element in the modal. They stay in view at its
+   bottom edge while the content above scrolls, so a long form does not have to
+   be scrolled to the end to be submitted. The negative margins let the bar
+   span the modal's padding. */
+.modal-actions {
+  display: flex; gap: 0.6rem; align-items: center; justify-content: flex-end; flex-wrap: wrap;
+  position: sticky; bottom: -1.3rem;
+  margin: 1rem -1.3rem -1.3rem; padding: 0.8rem 1.3rem;
+  background: var(--panel); border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--radius) var(--radius);
+}
 /* Full-width variant for table-heavy dialogs (bulk import). */
 .modal.wide { max-width: none; width: calc(100vw - 2rem); }
 

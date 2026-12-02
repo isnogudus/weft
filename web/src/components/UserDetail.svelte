@@ -136,6 +136,13 @@
                 {/if}
               </td>
             </tr>
+          {:else if activationEnabled && !markerEnabled}
+            <!-- Without the marker there is nothing to show, and saying so
+                 beats a row that is silently missing. -->
+            <tr>
+              <th>{t('Aktivierung')}</th>
+              <td class="muted">{t('Nicht erfasst. Ob ein Aktivierungslink noch offen ist, zeigt weft nur, wenn activation_marker_attr gesetzt ist.')}</td>
+            </tr>
           {/if}
         </tbody>
       </table>
@@ -160,7 +167,7 @@
     {/if}
     {#if error}<p class="error">{error}</p>{/if}
 
-    <div class="row" style="justify-content:flex-end; flex-wrap:wrap; margin-top:1rem">
+    <div class="modal-actions">
       {#if activationEnabled}
         <button onclick={issueActivation} disabled={issuing}>{activation ? t('Neuen Link erzeugen') : t('Aktivierungslink erzeugen')}</button>
       {/if}

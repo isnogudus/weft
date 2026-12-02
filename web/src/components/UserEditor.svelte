@@ -202,7 +202,7 @@
     <div class="modal" onclick={(e) => e.stopPropagation()}>
       <h2>{t('Benutzer {uid} angelegt', { uid: issued.uid })}</h2>
       <ActivationLink uid={issued.uid} activation={issued.activation} />
-      <div class="row" style="justify-content:flex-end">
+      <div class="modal-actions">
         <button class="primary" type="button" onclick={onSaved}>{t('Schließen')}</button>
       </div>
     </div>
@@ -299,7 +299,7 @@
     {/if}
 
     {#if error}<p class="error">{error}</p>{/if}
-    <div class="row" style="justify-content:flex-end">
+    <div class="modal-actions">
       <button type="button" onclick={onClose}>{t('Abbrechen')}</button>
       <button class="primary" type="submit" disabled={busy}>{isNew ? t('Anlegen') : t('Speichern')}</button>
     </div>

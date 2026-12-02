@@ -385,24 +385,27 @@ func (c *conn) GetUser(_ context.Context, uid string) (*directory.User, error) {
 	return c.parseUser(res.Entries[0]), nil
 }
 
+// parseUser maps an entry to a User. Attribute names are matched without
+// regard to case, as LDAP defines them: a server answers with its schema's
+// spelling ("businessCategory"), which need not be the one in weft's config.
 func (c *conn) parseUser(e *ldap.Entry) *directory.User {
 	// When UserIDAttr is "cn", this and the CN field below read the SAME LDAP
 	// attribute -- they naturally end up equal, which is correct: the RDN
 	// value must be one of the entry's own cn values (see UpdateUser/CreateUser).
 	u := &directory.User{
-		UID:         e.GetAttributeValue(c.d.cfg.UserIDAttr),
-		CN:          e.GetAttributeValue("cn"),
-		SN:          e.GetAttributeValue("sn"),
-		GivenName:   e.GetAttributeValue("givenName"),
-		DisplayName: e.GetAttributeValue("displayName"),
+		UID:         e.GetEqualFoldAttributeValue(c.d.cfg.UserIDAttr),
+		CN:          e.GetEqualFoldAttributeValue("cn"),
+		SN:          e.GetEqualFoldAttributeValue("sn"),
+		GivenName:   e.GetEqualFoldAttributeValue("givenName"),
+		DisplayName: e.GetEqualFoldAttributeValue("displayName"),
 	}
-	if hasValue(e.GetAttributeValues("objectClass"), posixClass) {
+	if hasValue(e.GetEqualFoldAttributeValues("objectClass"), posixClass) {
 		u.POSIX = &directory.POSIXProfile{
-			UIDNumber:     atoi(e.GetAttributeValue("uidNumber")),
-			GIDNumber:     atoi(e.GetAttributeValue("gidNumber")),
-			HomeDirectory: e.GetAttributeValue("homeDirectory"),
-			LoginShell:    e.GetAttributeValue("loginShell"),
-			Gecos:         e.GetAttributeValue("gecos"),
+			UIDNumber:     atoi(e.GetEqualFoldAttributeValue("uidNumber")),
+			GIDNumber:     atoi(e.GetEqualFoldAttributeValue("gidNumber")),
+			HomeDirectory: e.GetEqualFoldAttributeValue("homeDirectory"),
+			LoginShell:    e.GetEqualFoldAttributeValue("loginShell"),
+			Gecos:         e.GetEqualFoldAttributeValue("gecos"),
 		}
 	}
 	if m := c.parseMail(e); m != nil {
@@ -411,7 +414,7 @@ func (c *conn) parseUser(e *ldap.Entry) *directory.User {
 	if len(c.d.cfg.UserAttrs) > 0 {
 		extra := make(map[string]string)
 		for _, ua := range c.d.cfg.UserAttrs {
-			if v := e.GetAttributeValue(ua.Attr); v != "" {
+			if v := e.GetEqualFoldAttributeValue(ua.Attr); v != "" {
 				extra[ua.Attr] = v
 			}
 		}
@@ -421,21 +424,21 @@ func (c *conn) parseUser(e *ldap.Entry) *directory.User {
 	}
 	if c.d.cfg.ActivationMarkerEnabled() {
 		u.ActivationExpires, _, _ = directory.SplitActivationMarker(
-			e.GetAttributeValues(c.d.cfg.ActivationMarkerAttr))
+			e.GetEqualFoldAttributeValues(c.d.cfg.ActivationMarkerAttr))
 	}
-	u.Locked = directory.PasswordLocked(e.GetAttributeValues("userPassword"))
+	u.Locked = directory.PasswordLocked(e.GetEqualFoldAttributeValues("userPassword"))
 	return u
 }
 
 func (c *conn) parseMail(e *ldap.Entry) *directory.MailProfile {
-	primary := e.GetAttributeValues(c.d.cfg.MailAttr)
+	primary := e.GetEqualFoldAttributeValues(c.d.cfg.MailAttr)
 	if c.d.cfg.MailAliasAttr == "" {
 		if len(primary) == 0 {
 			return nil
 		}
 		return &directory.MailProfile{Mail: primary[0], Aliases: primary[1:]}
 	}
-	aliases := e.GetAttributeValues(c.d.cfg.MailAliasAttr)
+	aliases := e.GetEqualFoldAttributeValues(c.d.cfg.MailAliasAttr)
 	if len(primary) == 0 && len(aliases) == 0 {
 		return nil
 	}
@@ -578,7 +581,7 @@ func (c *conn) missingExtraClasses(uid string) ([]string, error) {
 	if len(res.Entries) == 0 {
 		return nil, directory.ErrNotFound
 	}
-	have := res.Entries[0].GetAttributeValues("objectClass")
+	have := res.Entries[0].GetEqualFoldAttributeValues("objectClass")
 	var missing []string
 	for _, oc := range c.d.cfg.UserExtraClasses {
 		if !hasValue(have, oc) {
@@ -674,7 +677,7 @@ func (c *conn) markerValues(dn string) (others []string, marked bool, err error)
 	if len(res.Entries) == 0 {
 		return nil, false, directory.ErrNotFound
 	}
-	_, others, marked = directory.SplitActivationMarker(res.Entries[0].GetAttributeValues(attr))
+	_, others, marked = directory.SplitActivationMarker(res.Entries[0].GetEqualFoldAttributeValues(attr))
 	return others, marked, nil
 }
 
@@ -692,7 +695,7 @@ func (c *conn) SetLocked(_ context.Context, uid string, locked bool) error {
 	if len(res.Entries) == 0 {
 		return directory.ErrNotFound
 	}
-	cur := res.Entries[0].GetAttributeValues("userPassword")
+	cur := res.Entries[0].GetEqualFoldAttributeValues("userPassword")
 	var next []string
 	if locked {
 		schemes := directory.LdapdLockSchemes
@@ -857,9 +860,9 @@ func (c *conn) GetGroup(_ context.Context, cn string) (*directory.Group, error) 
 
 func parseGroup(e *ldap.Entry) *directory.Group {
 	return &directory.Group{
-		CN:        e.GetAttributeValue("cn"),
-		GIDNumber: atoi(e.GetAttributeValue("gidNumber")),
-		MemberUID: e.GetAttributeValues("memberUid"),
+		CN:        e.GetEqualFoldAttributeValue("cn"),
+		GIDNumber: atoi(e.GetEqualFoldAttributeValue("gidNumber")),
+		MemberUID: e.GetEqualFoldAttributeValues("memberUid"),
 	}
 }
 
@@ -934,7 +937,7 @@ func (c *conn) groupsWithMember(uid string) ([]string, error) {
 	}
 	var cns []string
 	for _, e := range res.Entries {
-		cns = append(cns, e.GetAttributeValue("cn"))
+		cns = append(cns, e.GetEqualFoldAttributeValue("cn"))
 	}
 	return cns, nil
 }
@@ -985,7 +988,7 @@ func (c *conn) collectNumbers(base, filter, attr string) ([]int, error) {
 	}
 	var nums []int
 	for _, e := range res.Entries {
-		if v := e.GetAttributeValue(attr); v != "" {
+		if v := e.GetEqualFoldAttributeValue(attr); v != "" {
 			nums = append(nums, atoi(v))
 		}
 	}

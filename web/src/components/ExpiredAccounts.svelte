@@ -118,7 +118,7 @@
       {#if outcome.skipped}
         <p class="error">{t('{n} nicht mehr bearbeitet, weil die Sitzung abgelaufen ist.', { n: outcome.skipped })}</p>
       {/if}
-      <div class="row" style="justify-content:flex-end">
+      <div class="modal-actions">
         <button class="primary" type="button" onclick={close}>{t('Schließen')}</button>
       </div>
     {:else if loading}
@@ -159,7 +159,7 @@
           <p class="muted">{t('{done} von {total} …', { done: progress, total: selected.length })}</p>
         {/if}
       {/if}
-      <div class="row" style="justify-content:flex-end">
+      <div class="modal-actions">
         <button type="button" onclick={close} disabled={!!busy}>{t('Schließen')}</button>
         {#if users.length}
           <button class="danger" type="button" onclick={removeSelected} disabled={!!busy || selected.length === 0}>{t('Löschen ({n})', { n: selected.length })}</button>

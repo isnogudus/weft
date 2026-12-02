@@ -451,7 +451,7 @@
         {/if}
         {#if error}<p class="error">{error}</p>{/if}
         {@render finalizingStatus()}
-        <div class="row" style="justify-content:flex-end">
+        <div class="modal-actions">
           <button class="primary" onclick={generateAndReview} disabled={finalizing}>{t('Generieren und prüfen')}</button>
         </div>
       {:else}
@@ -497,7 +497,7 @@
         </table>
       </div>
       {@render finalizingStatus()}
-      <div class="row" style="justify-content:flex-end">
+      <div class="modal-actions">
         <button onclick={() => (step = 'file')} disabled={finalizing}>{t('Zurück')}</button>
         <button class="primary" onclick={toReview} disabled={finalizing}>{t('Weiter zur Überprüfung')}</button>
       </div>
@@ -600,7 +600,7 @@
       {#if committing}
         <p class="muted">{t('Importiere … {done}/{total}', { done: progress, total: committable.length })}</p>
       {/if}
-      <div class="row" style="justify-content:flex-end">
+      <div class="modal-actions">
         <button onclick={() => (step = 'map')} disabled={committing}>{t('Zurück')}</button>
         <button class="primary" onclick={commit} disabled={committing || committable.length === 0}>
           {t('Import starten ({n} Benutzer)', { n: committable.length })}
@@ -633,7 +633,7 @@
         <p class="muted">{t('Fehlgeschlagene Zeilen können nach Korrektur erneut importiert werden.')}</p>
         <button onclick={() => (step = 'review')}>{t('Zurück zur Überprüfung')}</button>
       {/if}
-      <div class="row" style="justify-content:flex-end">
+      <div class="modal-actions">
         <button class="primary" onclick={close}>{t('Schließen')}</button>
       </div>
     {/if}

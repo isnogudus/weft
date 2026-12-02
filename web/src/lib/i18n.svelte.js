@@ -164,6 +164,10 @@ const en = {
   'Nicht aktiviert, Link abgelaufen am {date}': 'Not activated, link expired on {date}',
   'Mit diesem Konto kann sich niemand anmelden. Neuen Link erzeugen, ein Passwort setzen oder den Benutzer löschen.':
     'Nobody can log in to this account. Create a new link, set a password or delete the user.',
+  'Nicht erfasst. Ob ein Aktivierungslink noch offen ist, zeigt weft nur, wenn activation_marker_attr gesetzt ist.':
+    'Not recorded. weft shows whether an activation link is still outstanding only if activation_marker_attr is set.',
+  'Offene Aktivierungslinks werden nicht angezeigt, weil activation_marker_attr nicht gesetzt ist.':
+    'Outstanding activation links are not shown, because activation_marker_attr is not set.',
   // Expired activation links
   'Abgelaufene Links ({n})': 'Expired links ({n})',
   'Neue Links ausstellen oder die Konten löschen': 'Issue new links or delete the accounts',

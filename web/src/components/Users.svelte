@@ -27,6 +27,9 @@
   // With activation_marker_attr set, the directory notes which users have an
   // activation link outstanding; the list marks them and can show only them.
   const markerEnabled = !!app.meta?.activationMarker
+  // Links are issued but not recorded: the list cannot say who has one open,
+  // and says that instead of looking as if nobody had.
+  const markerMissing = !!app.meta?.activationEnabled && !markerEnabled
   let pendingOnly = $state(false)
   let pendingTotal = $state(0)
   // Links that ran out unredeemed leave accounts nobody can log in to; the
@@ -104,7 +107,7 @@
 </script>
 
 <p class="muted" style="margin:0 0 0.5rem">
-  {t('Insgesamt {n} Benutzer', { n: grandTotal })}{#if markerEnabled && pendingTotal > 0}, {t('davon {n} noch nicht aktiviert', { n: pendingTotal })}{/if}{#if lockedTotal > 0}, {t('{n} gesperrt', { n: lockedTotal })}{/if}
+  {t('Insgesamt {n} Benutzer', { n: grandTotal })}{#if markerEnabled && pendingTotal > 0}, {t('davon {n} noch nicht aktiviert', { n: pendingTotal })}{/if}{#if lockedTotal > 0}, {t('{n} gesperrt', { n: lockedTotal })}{/if}{#if markerMissing}. {t('Offene Aktivierungslinks werden nicht angezeigt, weil activation_marker_attr nicht gesetzt ist.')}{/if}
 </p>
 <div class="spread" style="margin-bottom:1rem">
   <div class="row">
