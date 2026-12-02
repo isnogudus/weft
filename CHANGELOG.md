@@ -4,7 +4,20 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.8.0] - 2026-12-02
+
+Upgrading from 0.7.0: no configuration change is required. Three things are
+worth a look:
+
+- `activation_marker_attr` now also holds when a link was redeemed
+  (`weft-activated:<time>:<mac>`), under the same `by self` rule as before.
+  Accounts activated earlier carry no such note.
+- With OpenLDAP, index `uid`, the mail attribute and `uidNumber` (README,
+  "OpenLDAP"): the import wizard now asks the directory for exactly the
+  values of its rows, and without an index every such question walks through
+  all users.
+- The one-time CSV downloads have new file names, and the login page shows
+  weft's version to anyone who can reach it.
 
 ### Added
 - **Account lock.** "Lock" in the user details switches an account off
@@ -26,7 +39,6 @@ All notable changes to this project are documented here. The format is based on
   a CSV download, or are deleted. Locked accounts are listed but left alone.
   - API: `GET /api/users?pending=expired`, and every user list answer
     carries `counts: { pending, expired, locked }` for the current search.
-
 - **When an account was activated.** With `activation_marker_attr`, redeeming
   a link turns the marker into `weft-activated:<time>:<mac>`, and the user
   details say "activated on ...". The note stays through later password
@@ -67,7 +79,6 @@ All notable changes to this project are documented here. The format is based on
   `weft-activation-links.csv` (was `weft-aktivierungslinks.csv`) and
   `weft-passwords.csv` (was `weft-passwoerter.csv`). The columns are
   unchanged.
-
 - **Dialog buttons stay in view.** The buttons of every dialog now sit in a
   bar at its bottom edge while the content above scrolls, so a long form
   such as "new user" no longer has to be scrolled to the end to be
@@ -441,7 +452,8 @@ First public release.
 - Docs and OpenBSD operational examples: `weft.toml`, `ldapd.conf` (schema +
   ACLs), `rc.d` service, `relayd` TLS termination.
 
-[Unreleased]: https://github.com/isnogudus/weft/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/isnogudus/weft/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/isnogudus/weft/releases/tag/v0.8.0
 [0.7.0]: https://github.com/isnogudus/weft/releases/tag/v0.7.0
 [0.6.0]: https://github.com/isnogudus/weft/releases/tag/v0.6.0
 [0.5.0]: https://github.com/isnogudus/weft/releases/tag/v0.5.0
