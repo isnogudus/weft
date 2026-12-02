@@ -291,8 +291,8 @@ About the key:
   passwords and expired links.
 - `ResetPassword.svelte`: "Vorschlagen" calls `/api/password/suggest`.
 - `ImportUsers.svelte`: the password column becomes optional. Rows without a
-  password get a link. Instead of `weft-passwoerter.csv` there is
-  `weft-aktivierungslinks.csv` with `uid,link,expires`; rows with a password
+  password get a link. Instead of `weft-passwords.csv` there is
+  `weft-activation-links.csv` with `uid,link,expires`; rows with a password
   from the file stay as today. The test-user generator keeps its uniform
   password and, without one, generates passwords (`generatePassword: true`
   per row, the server returns them in the result), because 200 activation

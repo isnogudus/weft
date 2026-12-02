@@ -9,6 +9,7 @@
   import ResetPassword from './ResetPassword.svelte'
   import UserGroups from './UserGroups.svelte'
   import ImportUsers from './ImportUsers.svelte'
+  import ExpiredAccounts from './ExpiredAccounts.svelte'
 
   let users = $state([])
   let term = $state('')
@@ -28,11 +29,18 @@
   const markerEnabled = !!app.meta?.activationMarker
   let pendingOnly = $state(false)
   let pendingTotal = $state(0)
+  // Links that ran out unredeemed leave accounts nobody can log in to; the
+  // admin deals with them in one dialog (ExpiredAccounts).
+  let expiredTotal = $state(0)
+  let cleaningUp = $state(false)
+  // Locked accounts keep their password but cannot log in.
+  let lockedOnly = $state(false)
+  let lockedTotal = $state(0)
 
   let editing = $state(null)   // user object or {} for new
   let detail = $state(null)    // user object (read-only view)
   let renaming = $state(null)  // user object
-  let resetting = $state(null) // uid
+  let resetting = $state(null) // user object
   let viewing = $state(null)   // uid (groups modal)
   let importing = $state(false)
   // uid and cn hold the identical value when the directory names entries by
@@ -46,6 +54,7 @@
       const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
       if (term) params.set('q', term)
       if (pendingOnly) params.set('pending', '1')
+      if (lockedOnly) params.set('locked', '1')
       const resp = await api.get('/users?' + params)
       users = resp.users
       total = resp.total
@@ -64,6 +73,7 @@
 
   function search() { page = 1; load() }
   function togglePending(on) { pendingOnly = on; page = 1; load() }
+  function toggleLocked(on) { lockedOnly = on; page = 1; load() }
   function goToPage(n) { page = Math.min(Math.max(1, n), totalPages); load() }
   function changePageSize(n) { pageSize = n; page = 1; load() }
 
@@ -71,12 +81,15 @@
   // whenever the user count could have changed.
   async function loadGrandTotal() {
     try {
-      grandTotal = (await api.get('/users?pageSize=1')).total
-      if (markerEnabled) pendingTotal = (await api.get('/users?pageSize=1&pending=1')).total
+      const resp = await api.get('/users?pageSize=1')
+      grandTotal = resp.total
+      pendingTotal = resp.counts?.pending ?? 0
+      expiredTotal = resp.counts?.expired ?? 0
+      lockedTotal = resp.counts?.locked ?? 0
     } catch { /* shown totals just stay stale; the main list surfaces errors */ }
   }
 
-  // A password set or a link issued changes who counts as not activated.
+  // A password set, a link issued or a lock changes the counts above the list.
   function reload() { load(); loadGrandTotal() }
 
   async function remove(u) {
@@ -91,7 +104,7 @@
 </script>
 
 <p class="muted" style="margin:0 0 0.5rem">
-  {t('Insgesamt {n} Benutzer', { n: grandTotal })}{#if markerEnabled && pendingTotal > 0}, {t('davon {n} noch nicht aktiviert', { n: pendingTotal })}{/if}
+  {t('Insgesamt {n} Benutzer', { n: grandTotal })}{#if markerEnabled && pendingTotal > 0}, {t('davon {n} noch nicht aktiviert', { n: pendingTotal })}{/if}{#if lockedTotal > 0}, {t('{n} gesperrt', { n: lockedTotal })}{/if}
 </p>
 <div class="spread" style="margin-bottom:1rem">
   <div class="row">
@@ -99,8 +112,14 @@
     {#if markerEnabled}
       <label style="margin:0; white-space:nowrap"><input type="checkbox" checked={pendingOnly} onchange={(e) => togglePending(e.target.checked)} style="width:auto" /> {t('Nur nicht aktivierte')}</label>
     {/if}
+    {#if lockedTotal > 0 || lockedOnly}
+      <label style="margin:0; white-space:nowrap"><input type="checkbox" checked={lockedOnly} onchange={(e) => toggleLocked(e.target.checked)} style="width:auto" /> {t('Nur gesperrte')}</label>
+    {/if}
   </div>
   <div class="row">
+    {#if markerEnabled && expiredTotal > 0}
+      <button onclick={() => (cleaningUp = true)} title={t('Neue Links ausstellen oder die Konten löschen')}>{t('Abgelaufene Links ({n})', { n: expiredTotal })}</button>
+    {/if}
     <button onclick={() => (importing = true)}>{t('Importieren')}</button>
     <button class="primary" onclick={() => (editing = {})}>{t('Neuer Benutzer')}</button>
   </div>
@@ -112,7 +131,7 @@
   {#if loading}
     <p class="muted">{t('Lädt …')}</p>
   {:else if users.length === 0}
-    <p class="muted">{pendingOnly ? t('Alle Benutzer sind aktiviert.') : t('Keine Benutzer.')}</p>
+    <p class="muted">{lockedOnly ? t('Keine gesperrten Benutzer.') : pendingOnly ? t('Alle Benutzer sind aktiviert.') : t('Keine Benutzer.')}</p>
   {:else}
     <table>
       <thead>
@@ -123,6 +142,9 @@
           <tr class="clickable" onclick={() => (detail = u)} title={t('Details anzeigen')}>
             <td>
               <strong>{u.uid}</strong>
+              {#if u.locked}
+                <span class="tag expired" title={t('Anmelden ist nicht möglich, das Passwort bleibt erhalten.')}>{t('Gesperrt')}</span>
+              {/if}
               {#if u.pendingActivation}
                 <span class="tag" class:expired={u.pendingActivation.expired}
                   title={t(u.pendingActivation.expired ? 'Link abgelaufen am {date}' : 'Link gültig bis {date}', { date: formatExpiry(u.pendingActivation.expires, i18n.lang) })}>
@@ -139,7 +161,7 @@
             </td>
             <td style="text-align:right; white-space:nowrap" onclick={(e) => e.stopPropagation()}>
               <button onclick={() => (viewing = u.uid)}>{t('Gruppen')}</button>
-              <button onclick={() => (resetting = u.uid)}>{t('Passwort')}</button>
+              <button onclick={() => (resetting = u)}>{t('Passwort')}</button>
               <button onclick={() => (editing = u)}>{t('Bearbeiten')}</button>
               <button class="danger" onclick={() => remove(u)}>{t('Löschen')}</button>
             </td>
@@ -180,13 +202,16 @@
   <UserEditor user={editing} onClose={() => (editing = null)} onSaved={onSaved} />
 {/if}
 {#if resetting}
-  <ResetPassword uid={resetting} onClose={() => { resetting = null; if (markerEnabled) reload() }} />
+  <ResetPassword uid={resetting.uid} locked={resetting.locked} onClose={() => { const changed = markerEnabled || resetting.locked; resetting = null; if (changed) reload() }} />
 {/if}
 {#if viewing}
   <UserGroups uid={viewing} onClose={() => (viewing = null)} />
 {/if}
 {#if importing}
   <ImportUsers onClose={() => (importing = false)} onDone={reload} />
+{/if}
+{#if cleaningUp}
+  <ExpiredAccounts onClose={() => (cleaningUp = false)} onChanged={reload} />
 {/if}
 
 <style>

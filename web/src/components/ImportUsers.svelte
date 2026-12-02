@@ -2,7 +2,7 @@
   import { api, suggestPassword } from '../lib/api.js'
   import { app } from '../lib/store.svelte.js'
   import { t, i18n, serverMsg } from '../lib/i18n.svelte.js'
-  import { parseCSV, toCSV } from '../lib/csv.js'
+  import { parseCSV, csvObjectUrl, LINKS_CSV, PASSWORDS_CSV } from '../lib/csv.js'
   import {
     CORE_TARGETS, autoMap, buildContext, byteLen, detectHeaderRow,
     resolveUids, rowsToFields, toRowPayload, userHasAddress, validateRow,
@@ -294,7 +294,7 @@
   function csvUrl(old, table) {
     if (old) URL.revokeObjectURL(old)
     if (table.length < 2) return ''
-    return URL.createObjectURL(new Blob(['\ufeff' + toCSV(table)], { type: 'text/csv;charset=utf-8' }))
+    return csvObjectUrl(table)
   }
 
   function finish() {
@@ -614,12 +614,12 @@
       </p>
       {#if linkUrl}
         <p class="error">{t('Die Aktivierungslinks sind NUR JETZT abrufbar und werden nirgends gespeichert.')}</p>
-        <p><a href={linkUrl} download="weft-aktivierungslinks.csv"><button class="primary" type="button">{t('Aktivierungslinks als CSV herunterladen ({n})', { n: withLink.length })}</button></a></p>
+        <p><a href={linkUrl} download={LINKS_CSV}><button class="primary" type="button">{t('Aktivierungslinks als CSV herunterladen ({n})', { n: withLink.length })}</button></a></p>
         <p class="muted">{t('Jeder Link zeigt beim Öffnen einmalig ein neues Passwort an und ist danach verbraucht. Anmelden kann man sich mit einem Link nicht.')}</p>
       {/if}
       {#if pwUrl}
         <p class="error">{t('Die Passwörter sind NUR JETZT abrufbar und werden nirgends gespeichert.')}</p>
-        <p><a href={pwUrl} download="weft-passwoerter.csv"><button class="primary" type="button">{t('Passwörter als CSV herunterladen ({n})', { n: withPassword.length })}</button></a></p>
+        <p><a href={pwUrl} download={PASSWORDS_CSV}><button class="primary" type="button">{t('Passwörter als CSV herunterladen ({n})', { n: withPassword.length })}</button></a></p>
       {/if}
       {#if lost.length}
         <p class="error">

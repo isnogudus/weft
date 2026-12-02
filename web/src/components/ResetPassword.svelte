@@ -3,7 +3,9 @@
   import { app } from '../lib/store.svelte.js'
   import { t } from '../lib/i18n.svelte.js'
 
-  let { uid, onClose } = $props()
+  // locked: the account is locked; a new password replaces what the lock is
+  // kept in and therefore unlocks it, which the admin should know beforehand.
+  let { uid, locked = false, onClose } = $props()
   let newPassword = $state('')
   let confirm = $state('')
   let error = $state('')
@@ -50,6 +52,7 @@
       </span>
     </label>
     <label><span>{t('Bestätigen')}</span><input type={show ? 'text' : 'password'} bind:value={confirm} /></label>
+    {#if locked}<p class="error">{t('Das Konto ist gesperrt. Ein neues Passwort entsperrt es.')}</p>{/if}
     {#if error}<p class="error">{error}</p>{/if}
     {#if ok}<p class="ok">{t('Passwort gesetzt.')}</p>{/if}
     <div class="row" style="justify-content:flex-end">

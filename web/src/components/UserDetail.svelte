@@ -6,13 +6,36 @@
   import { formatExpiry } from '../lib/activation.js'
 
   let { user, onClose, onEdit, onRename, onChanged } = $props()
-  // Renaming the admin's own entry would leave admin_dn pointing at nothing.
+  // Renaming the admin's own entry would leave admin_dn pointing at nothing,
+  // and locking it would shut the admin out. The server refuses both.
   const isAdminEntry = (app.meta?.adminUid || '').toLowerCase() === user.uid.toLowerCase()
   let groups = $state([])
   const activationEnabled = !!app.meta?.activationEnabled
   let activation = $state(null) // freshly issued { token, expires }
   let issuing = $state(false)
   let error = $state('')
+  // A locked account keeps its password but cannot log in. The list behind
+  // this dialog is refreshed through onChanged; this is the dialog's own view.
+  let locked = $state(!!user.locked)
+  let locking = $state(false)
+
+  async function toggleLock() {
+    const question = locked
+      ? t('Konto "{uid}" entsperren? Das Passwort von vor der Sperre gilt dann wieder.', { uid: user.uid })
+      : t('Konto "{uid}" sperren? Anmelden ist dann nicht mehr möglich, weder hier noch bei Anwendungen, die das Verzeichnis nutzen. Das Passwort bleibt erhalten und gilt nach dem Entsperren wieder.', { uid: user.uid })
+    if (!confirm(question)) return
+    locking = true
+    error = ''
+    try {
+      await api.post(`/users/${user.uid}/${locked ? 'unlock' : 'lock'}`)
+      locked = !locked
+      onChanged?.()
+    } catch (err) {
+      error = err.message || t('Fehlgeschlagen.')
+    } finally {
+      locking = false
+    }
+  }
   // What the directory notes about an outstanding link (activation_marker_attr);
   // a link issued just now in this dialog is newer than what the list loaded.
   const markerEnabled = !!app.meta?.activationMarker
@@ -24,11 +47,14 @@
   // A new link replaces whatever the user could log in with before -- their
   // password or an earlier link -- which is why it asks first.
   async function issueActivation() {
-    if (!confirm(t('Neuen Aktivierungslink für "{uid}" erzeugen? Das bisherige Passwort und ein früherer Link werden sofort ungültig.', { uid: user.uid }))) return
+    let question = t('Neuen Aktivierungslink für "{uid}" erzeugen? Das bisherige Passwort und ein früherer Link werden sofort ungültig.', { uid: user.uid })
+    if (locked) question += ' ' + t('Das Konto wird dabei entsperrt.')
+    if (!confirm(question)) return
     issuing = true
     error = ''
     try {
       activation = await api.post(`/users/${user.uid}/activation`)
+      locked = false // the link replaced what the lock was kept in
       onChanged?.()
     } catch (err) {
       error = err.message || t('Fehlgeschlagen.')
@@ -89,6 +115,15 @@
               <tr><th>{attrLabel(a)}</th><td>{extraDisplay(a, user.extra[a.attr])}</td></tr>
             {/if}
           {/each}
+          {#if locked}
+            <tr>
+              <th>{t('Status')}</th>
+              <td>
+                <span class="error" style="margin:0">{t('Gesperrt')}</span>
+                <div class="muted">{t('Anmelden ist nicht möglich. Entsperren macht das Passwort von vor der Sperre wieder gültig; ein neues Passwort oder ein neuer Link hebt die Sperre ebenfalls auf.')}</div>
+              </td>
+            </tr>
+          {/if}
           {#if pending}
             <tr>
               <th>{t('Aktivierung')}</th>
@@ -125,11 +160,12 @@
     {/if}
     {#if error}<p class="error">{error}</p>{/if}
 
-    <div class="row" style="justify-content:flex-end; margin-top:1rem">
+    <div class="row" style="justify-content:flex-end; flex-wrap:wrap; margin-top:1rem">
       {#if activationEnabled}
         <button onclick={issueActivation} disabled={issuing}>{activation ? t('Neuen Link erzeugen') : t('Aktivierungslink erzeugen')}</button>
       {/if}
       {#if !isAdminEntry}
+        <button onclick={toggleLock} disabled={locking}>{locked ? t('Entsperren') : t('Sperren')}</button>
         <button onclick={() => onRename(user)}>{t('Umbenennen')}</button>
       {/if}
       <button onclick={() => onEdit(user)}>{t('Bearbeiten')}</button>

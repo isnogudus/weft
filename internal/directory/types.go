@@ -32,6 +32,12 @@ type User struct {
 	// It is read back from the entry; CreateUser writes it, UpdateUser leaves
 	// the marker alone whatever this field says.
 	ActivationExpires time.Time
+
+	// Locked is set when the entry's password is locked (see LockPassword):
+	// the account exists and keeps its password, but cannot bind. It is read
+	// back from the entry, on the admin's connection only; CreateUser and
+	// UpdateUser ignore it, SetLocked changes it.
+	Locked bool
 }
 
 // HasPOSIX reports whether the user carries a POSIX profile.

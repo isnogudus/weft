@@ -62,6 +62,9 @@ type userDTO struct {
 	// PendingActivation is set while the directory marks an activation link
 	// as outstanding for the user (config: activation_marker_attr).
 	PendingActivation *pendingActivationDTO `json:"pendingActivation,omitempty"`
+	// Locked is set for an account whose password is locked: it cannot log in
+	// anywhere until it is unlocked or given a new password or link.
+	Locked bool `json:"locked,omitempty"`
 }
 
 // pendingActivationDTO describes an activation link that has not been
@@ -146,6 +149,7 @@ func toUserDTO(u *directory.User) userDTO {
 		d.Mail = &mailDTO{Mail: u.Mail.Mail, Aliases: u.Mail.Aliases}
 	}
 	d.Extra = u.Extra
+	d.Locked = u.Locked
 	if !u.ActivationExpires.IsZero() {
 		d.PendingActivation = &pendingActivationDTO{
 			Expires: u.ActivationExpires.UTC(),
@@ -172,6 +176,18 @@ type userListDTO struct {
 	Total    int       `json:"total"`
 	Page     int       `json:"page"`
 	PageSize int       `json:"pageSize"`
+	// Counts says how many of the users matching the search term are in a
+	// state worth pointing out, independent of the status filter the page was
+	// narrowed by.
+	Counts userCountsDTO `json:"counts"`
+}
+
+// userCountsDTO counts users by state. Pending includes Expired; both stay
+// zero without activation_marker_attr.
+type userCountsDTO struct {
+	Pending int `json:"pending"`
+	Expired int `json:"expired"`
+	Locked  int `json:"locked"`
 }
 
 func toGroupDTO(g *directory.Group) groupDTO {

@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Account lock.** "Lock" in the user details switches an account off
+  without deleting it: weft puts a `!` between the scheme and the hash of
+  `userPassword` (`{CRYPT}!$2b$...`), so the server finds no password that
+  matches. "Unlock" removes it, and the password from before the lock works
+  again. A new password or a new activation link also ends a lock. The user
+  list marks locked accounts, counts them and can show only them. A lock
+  stops binds, not sessions an application already opened, and not logins
+  that bypass the directory's password (SSH keys, Kerberos); see "Locking
+  accounts" in the README. No configuration and no new ACL is needed. The
+  admin's user list now asks the server for `userPassword` to tell locked
+  accounts apart; the value never leaves weft.
+  - API: `POST /api/users/{uid}/lock` and `/unlock`, `locked: true` on
+    users, `GET /api/users?locked=1`.
+- **Expired activation links in one go.** With `activation_marker_attr`, an
+  "Expired links (n)" button above the user list opens every account whose
+  link ran out unredeemed. The selected ones get new links, offered once as
+  a CSV download, or are deleted. Locked accounts are listed but left alone.
+  - API: `GET /api/users?pending=expired`, and every user list answer
+    carries `counts: { pending, expired, locked }` for the current search.
+
+### Changed
+- The one-time CSV downloads have English file names:
+  `weft-activation-links.csv` (was `weft-aktivierungslinks.csv`) and
+  `weft-passwords.csv` (was `weft-passwoerter.csv`). The columns are
+  unchanged.
+
+### Fixed
+- The API no longer renames the entry the admin logs in with (`403`), nor
+  another user onto the admin uid (`409`). The UI never offered the first;
+  a direct API call could do both, leaving the admin without an entry or
+  creating an account nobody could log in to.
+
 ## [0.7.0] - 2026-11-30
 
 Upgrading from 0.6.0: no configuration change is required. To see who has

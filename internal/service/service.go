@@ -250,6 +250,19 @@ func (s *Service) SetPassword(ctx context.Context, c directory.Conn, uid, newPas
 	return c.SetPassword(ctx, uid, hash)
 }
 
+// SetLocked locks or unlocks a user's account. A locked account keeps its
+// password but cannot bind -- not to weft and not to anything else that
+// authenticates against the directory; unlocking makes the same password work
+// again. A new password or a new activation link also ends a lock, since both
+// replace what the lock is kept in. Sessions an application opened before the
+// lock are that application's business.
+func (s *Service) SetLocked(ctx context.Context, c directory.Conn, uid string, locked bool) error {
+	if locked && s.cfg.IsAdminEntry(uid) {
+		return ErrAdminEntry
+	}
+	return c.SetLocked(ctx, uid, locked)
+}
+
 // SetAdminPassword hashes a new password and writes it to the admin DN's own
 // entry (see directory.Conn.SetAdminPassword).
 func (s *Service) SetAdminPassword(ctx context.Context, c directory.Conn, newPassword string) error {

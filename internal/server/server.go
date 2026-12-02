@@ -117,6 +117,8 @@ func (s *Server) routes() http.Handler {
 				adm.Post("/users/{uid}/password", s.handleResetPassword)
 				adm.Post("/users/{uid}/activation", s.handleIssueActivation)
 				adm.Post("/users/{uid}/rename", s.handleRenameUser)
+				adm.Post("/users/{uid}/lock", s.handleLockUser)
+				adm.Post("/users/{uid}/unlock", s.handleUnlockUser)
 				adm.Get("/users/{uid}/groups", s.handleUserGroups)
 
 				adm.Get("/password/suggest", s.handleSuggestPassword)

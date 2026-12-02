@@ -250,24 +250,55 @@ func TestRenameWithoutMarker(t *testing.T) {
 }
 
 func TestRenameThatCannotReissue(t *testing.T) {
-	s, _, admin := markerSetup(t)
+	s, f, admin := markerSetup(t)
 	ctx := context.Background()
 	createPending(t, s, admin, "alice")
 
-	// The admin uid gets no activation links, so this rename leaves the
-	// pending account without one.
-	_, err := s.RenameUser(ctx, admin, "alice", s.cfg.AdminUID)
+	// The directory takes the rename and then refuses the new link, which
+	// leaves the pending account without one.
+	f.SetActivationFault(func(string) error { return errors.New("directory went away") })
+	_, err := s.RenameUser(ctx, admin, "alice", "alicia")
 	if !errors.Is(err, ErrRenamedWithoutLink) {
 		t.Fatalf("got %v, want ErrRenamedWithoutLink", err)
 	}
-	if _, err := admin.GetUser(ctx, s.cfg.AdminUID); err != nil {
+	if _, err := admin.GetUser(ctx, "alicia"); err != nil {
 		t.Fatalf("the rename itself must have happened: %v", err)
 	}
+	f.SetActivationFault(nil)
 
 	if _, err := s.RenameUser(ctx, admin, "nobody", "somebody"); !errors.Is(err, directory.ErrNotFound) {
 		t.Fatalf("unknown uid: got %v, want ErrNotFound", err)
 	}
-	if _, err := s.RenameUser(ctx, admin, s.cfg.AdminUID, "Not A Name"); err == nil {
+	if _, err := s.RenameUser(ctx, admin, "alicia", "Not A Name"); err == nil {
 		t.Fatal("an invalid new uid must be rejected")
+	}
+}
+
+// The admin logs in by uid and binds as admin_dn. Neither that entry nor that
+// name may be the subject of a rename.
+func TestRenameSparesTheAdmin(t *testing.T) {
+	s, f, admin := markerSetup(t)
+	ctx := context.Background()
+	createPending(t, s, admin, "alice")
+	f.AddUser(directoryUser(s.cfg.AdminUID), "pw")
+
+	if _, err := s.RenameUser(ctx, admin, "alice", s.cfg.AdminUID); !errors.Is(err, ErrAdminUIDTaken) {
+		t.Fatalf("rename onto the admin uid: got %v, want ErrAdminUIDTaken", err)
+	}
+	if _, err := admin.GetUser(ctx, "alice"); err != nil {
+		t.Fatalf("alice must be untouched: %v", err)
+	}
+	if _, err := s.RenameUser(ctx, admin, s.cfg.AdminUID, "boss"); !errors.Is(err, ErrAdminEntry) {
+		t.Fatalf("rename of the admin entry: got %v, want ErrAdminEntry", err)
+	}
+	if _, err := admin.GetUser(ctx, s.cfg.AdminUID); err != nil {
+		t.Fatalf("the admin entry must be untouched: %v", err)
+	}
+
+	// admin_dn may point at a people entry under another name than admin_uid.
+	f.AddUser(directoryUser("root"), "pw")
+	s.cfg.AdminDN = s.cfg.UserDN("root")
+	if _, err := s.RenameUser(ctx, admin, "root", "boss"); !errors.Is(err, ErrAdminEntry) {
+		t.Fatalf("rename of the entry admin_dn names: got %v, want ErrAdminEntry", err)
 	}
 }

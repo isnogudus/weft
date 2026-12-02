@@ -14,8 +14,8 @@
 // Everything else -- filters, objectClasses, {CRYPT} passwords, error mapping,
 // id allocation -- is plain LDAP and identical for both. userPassword is
 // written pre-hashed as "{CRYPT}$2b$..."; the server verifies it on bind. weft
-// reads it back only to copy it verbatim in an ldapd rename (see
-// directory.Conn).
+// reads it back only as the admin, to copy it verbatim in an ldapd rename and
+// for the account lock (see directory.Conn).
 //
 // Authorization is delegated to the server: each Conn is bound as the
 // logged-in identity (admin = rootdn, otherwise the user's own DN). The
@@ -32,6 +32,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -336,6 +337,12 @@ func (c *conn) userSearchAttrs() []string {
 	if c.d.cfg.ActivationMarkerEnabled() {
 		a = append(a, c.d.cfg.ActivationMarkerAttr)
 	}
+	// Whether an account is locked shows in userPassword alone. Only the admin
+	// is asked for it: users need no read access to their own hash, and a
+	// locked user cannot bind to look anyway.
+	if c.admin {
+		a = append(a, "userPassword")
+	}
 	return a
 }
 
@@ -416,6 +423,7 @@ func (c *conn) parseUser(e *ldap.Entry) *directory.User {
 		u.ActivationExpires, _, _ = directory.SplitActivationMarker(
 			e.GetAttributeValues(c.d.cfg.ActivationMarkerAttr))
 	}
+	u.Locked = directory.PasswordLocked(e.GetAttributeValues("userPassword"))
 	return u
 }
 
@@ -670,6 +678,41 @@ func (c *conn) markerValues(dn string) (others []string, marked bool, err error)
 	return others, marked, nil
 }
 
+// SetLocked rewrites userPassword in place. The read needs the admin's
+// connection: users have write access to their own userPassword only, and a
+// search then returns no value.
+func (c *conn) SetLocked(_ context.Context, uid string, locked bool) error {
+	dn := c.d.cfg.UserDN(uid)
+	req := ldap.NewSearchRequest(dn, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 0, false,
+		"(objectClass=inetOrgPerson)", []string{"userPassword"}, nil)
+	res, err := c.search(req)
+	if err != nil {
+		return mapErr(err)
+	}
+	if len(res.Entries) == 0 {
+		return directory.ErrNotFound
+	}
+	cur := res.Entries[0].GetAttributeValues("userPassword")
+	var next []string
+	if locked {
+		schemes := directory.LdapdLockSchemes
+		if c.d.cfg.Directory == config.DirectoryOpenLDAP {
+			schemes = directory.OpenLDAPLockSchemes
+		}
+		if next, err = directory.LockPassword(cur, schemes); err != nil {
+			return err
+		}
+	} else {
+		next = directory.UnlockPassword(cur)
+	}
+	if slices.Equal(cur, next) {
+		return nil // already in that state
+	}
+	m := ldap.NewModifyRequest(dn, nil)
+	m.Replace("userPassword", next)
+	return mapErr(c.modify(m))
+}
+
 func (c *conn) SetAdminPassword(_ context.Context, hashedPassword string) error {
 	m := ldap.NewModifyRequest(c.d.cfg.AdminBindDN(), nil)
 	m.Replace("userPassword", []string{hashedPassword})
@@ -712,7 +755,7 @@ func (c *conn) renameCopyDelete(ctx context.Context, oldUID, newUID string) erro
 	// ldapd has no ModifyDN -> add-new, fixup memberUid, delete-old.
 	src := ldap.NewSearchRequest(
 		c.d.cfg.UserDN(oldUID), ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 0, false,
-		"(objectClass=inetOrgPerson)", append(c.userSearchAttrs(), "userPassword"), nil)
+		"(objectClass=inetOrgPerson)", withAttr(c.userSearchAttrs(), "userPassword"), nil)
 	res, err := c.search(src)
 	if err != nil {
 		return mapErr(err)
@@ -961,6 +1004,14 @@ func allocOrErr(r idalloc.Range, used []int) (int, error) {
 
 func atoi(s string) int { n, _ := strconv.Atoi(strings.TrimSpace(s)); return n }
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// withAttr returns attrs with attr appended, unless it is in there already.
+func withAttr(attrs []string, attr string) []string {
+	if hasValue(attrs, attr) {
+		return attrs
+	}
+	return append(attrs, attr)
+}
 
 func hasValue(vals []string, want string) bool {
 	for _, v := range vals {

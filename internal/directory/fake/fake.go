@@ -38,6 +38,8 @@ type Fake struct {
 	unreachable bool
 	adminFault  func(password string) error // see SetAdminBindFault
 
+	activationFault func(uid string) error // see SetActivationFault
+
 	marker        bool // activation markers are kept (activation_marker_attr set)
 	noSelfMarkers bool // users may not write their own marker (ACL rule missing)
 }
@@ -101,6 +103,15 @@ func (f *Fake) SetAdminBindFault(fn func(password string) error) {
 	f.adminFault = fn
 }
 
+// SetActivationFault makes SetActivation consult fn first and fail with its
+// error when non-nil, simulating a directory that refuses the write. nil
+// removes the fault.
+func (f *Fake) SetActivationFault(fn func(uid string) error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.activationFault = fn
+}
+
 // SetActivationMarker turns keeping activation markers on or off, like setting
 // or leaving out activation_marker_attr. Off (the default), ActivationExpires
 // is neither stored nor returned.
@@ -117,6 +128,20 @@ func (f *Fake) SetSelfMarkerWrite(allowed bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.noSelfMarkers = !allowed
+}
+
+// SetUserPasswordValue stores a raw userPassword value for uid, as another
+// tool writing the directory would (test helper). An empty value removes the
+// password altogether.
+func (f *Fake) SetUserPasswordValue(uid, value string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.creds, uid)
+	if value == "" {
+		delete(f.hashes, uid)
+		return
+	}
+	f.hashes[uid] = value
 }
 
 // AddUser injects a user with a bind password directly (test helper).
@@ -215,11 +240,22 @@ func (c *conn) ListUsers(_ context.Context, term string) ([]directory.User, erro
 	out := make([]directory.User, 0, len(c.f.users))
 	for _, u := range c.f.users {
 		if term == "" || matchesTerm(u, term) {
-			out = append(out, *cloneUser(u))
+			out = append(out, *c.view(u))
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].UID < out[j].UID })
 	return out, nil
+}
+
+// view returns a copy of u as this connection sees it. Whether the account is
+// locked is read from userPassword, which only the admin can read.
+func (c *conn) view(u *directory.User) *directory.User {
+	cp := cloneUser(u)
+	cp.Locked = false
+	if h, ok := c.f.hashes[u.UID]; ok && c.admin {
+		cp.Locked = directory.PasswordLocked([]string{h})
+	}
+	return cp
 }
 
 func (c *conn) GetUser(_ context.Context, uid string) (*directory.User, error) {
@@ -229,7 +265,7 @@ func (c *conn) GetUser(_ context.Context, uid string) (*directory.User, error) {
 	if !ok {
 		return nil, directory.ErrNotFound
 	}
-	return cloneUser(u), nil
+	return c.view(u), nil
 }
 
 func (c *conn) CreateUser(_ context.Context, u directory.User, hashedPassword string) error {
@@ -313,6 +349,11 @@ func (c *conn) SetActivation(_ context.Context, uid, hashedPassword string, expi
 	if !c.admin {
 		return directory.ErrPermission
 	}
+	if c.f.activationFault != nil {
+		if err := c.f.activationFault(uid); err != nil {
+			return err
+		}
+	}
 	u, ok := c.f.users[uid]
 	if !ok {
 		return directory.ErrNotFound
@@ -322,6 +363,44 @@ func (c *conn) SetActivation(_ context.Context, uid, hashedPassword string, expi
 	if c.f.marker {
 		u.ActivationExpires = expires
 	}
+	return nil
+}
+
+// SetLocked rewrites the stored userPassword value the way the real client
+// does. A user injected with a plaintext credential (AddUser) gets a hash
+// first, so that there is a value to lock and to restore.
+func (c *conn) SetLocked(_ context.Context, uid string, locked bool) error {
+	c.f.mu.Lock()
+	defer c.f.mu.Unlock()
+	if !c.admin {
+		return directory.ErrPermission
+	}
+	if _, ok := c.f.users[uid]; !ok {
+		return directory.ErrNotFound
+	}
+	if pw, ok := c.f.creds[uid]; ok {
+		h, err := bcrypt.GenerateFromPassword([]byte(pw), bcrypt.MinCost)
+		if err != nil {
+			return err
+		}
+		c.f.hashes[uid] = "{CRYPT}" + string(h)
+		delete(c.f.creds, uid)
+	}
+	var cur []string
+	if h, ok := c.f.hashes[uid]; ok && h != "" {
+		cur = []string{h}
+	}
+	if !locked {
+		if len(cur) > 0 {
+			c.f.hashes[uid] = directory.UnlockPassword(cur)[0]
+		}
+		return nil
+	}
+	next, err := directory.LockPassword(cur, directory.LdapdLockSchemes)
+	if err != nil {
+		return err
+	}
+	c.f.hashes[uid] = next[0]
 	return nil
 }
 

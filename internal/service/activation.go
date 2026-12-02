@@ -47,6 +47,12 @@ var (
 	// ErrActivationExpired is returned for a well-formed link past its expiry.
 	// It is decided from the token alone, without asking the directory.
 	ErrActivationExpired = errors.New("activation link has expired")
+	// ErrAdminEntry is returned when an operation that would shut the admin
+	// out -- renaming or locking -- is asked for the admin's own entry.
+	ErrAdminEntry = errors.New("the admin account cannot be renamed or locked")
+	// ErrAdminUIDTaken is returned by RenameUser when the new name is the
+	// admin uid.
+	ErrAdminUIDTaken = errors.New("the admin uid cannot be given to another user")
 	// ErrRenamedWithoutLink is returned by RenameUser when the rename went
 	// through but the activation link it invalidated could not be replaced.
 	ErrRenamedWithoutLink = errors.New("user was renamed, but no new activation link could be issued")
@@ -191,6 +197,16 @@ func (s *Service) IssueActivation(ctx context.Context, c directory.Conn, uid str
 func (s *Service) RenameUser(ctx context.Context, c directory.Conn, oldUID, newUID string) (*Activation, error) {
 	if err := validName(s.cfg.UserIDAttr, newUID); err != nil {
 		return nil, err
+	}
+	// The admin logs in by uid, and admin_dn names the entry that login binds
+	// as. Renaming that entry leaves the admin without one; renaming another
+	// user onto the admin uid creates an account nobody can log in to, since
+	// that name always means the admin.
+	if s.cfg.IsAdminEntry(oldUID) {
+		return nil, ErrAdminEntry
+	}
+	if s.cfg.IsAdminUID(newUID) {
+		return nil, ErrAdminUIDTaken
 	}
 	pending := false
 	if s.cfg.ActivationMarkerEnabled() {

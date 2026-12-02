@@ -360,9 +360,12 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	page := queryInt(r, "page", 1, 1, 1<<30)
 	pageSize := queryInt(r, "pageSize", defaultUserPageSize, minUserPageSize, maxUserPageSize)
 	// pending=1 narrows the list to users whose activation link is outstanding,
-	// expired ones included -- the answer to "who has not activated yet".
-	// Without a marker in the directory nobody is known to be pending.
-	pendingOnly := r.URL.Query().Get("pending") == "1"
+	// expired ones included -- the answer to "who has not activated yet";
+	// pending=expired to those whose link has run out. Without a marker in the
+	// directory nobody is known to be pending. locked=1 narrows it to locked
+	// accounts.
+	pending := r.URL.Query().Get("pending")
+	lockedOnly := r.URL.Query().Get("locked") == "1"
 	s.withConn(w, r, func(c directory.Conn) {
 		// LDAP has no offset-based pagination (see ldapclient.ListUsers): the
 		// full (term-filtered) result set is fetched and sorted server-side as
@@ -372,9 +375,35 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 			writeDirError(w, err)
 			return
 		}
-		if pendingOnly {
-			us = slices.DeleteFunc(us, func(u directory.User) bool { return u.ActivationExpires.IsZero() })
+		// The counts describe everything the search term matches, whatever
+		// status filter the page itself is narrowed by.
+		now := time.Now()
+		expired := func(u directory.User) bool {
+			return !u.ActivationExpires.IsZero() && !now.Before(u.ActivationExpires)
 		}
+		var counts userCountsDTO
+		for _, u := range us {
+			if !u.ActivationExpires.IsZero() {
+				counts.Pending++
+			}
+			if expired(u) {
+				counts.Expired++
+			}
+			if u.Locked {
+				counts.Locked++
+			}
+		}
+		us = slices.DeleteFunc(us, func(u directory.User) bool {
+			switch {
+			case pending == "1" && u.ActivationExpires.IsZero():
+				return true
+			case pending == "expired" && !expired(u):
+				return true
+			case lockedOnly && !u.Locked:
+				return true
+			}
+			return false
+		})
 		total := len(us)
 		start := (page - 1) * pageSize
 		if start > total {
@@ -386,6 +415,7 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, userListDTO{
 			Users: toUserDTOs(us[start:end]), Total: total, Page: page, PageSize: pageSize,
+			Counts: counts,
 		})
 	})
 }
@@ -594,6 +624,12 @@ func (s *Server) handleRenameUser(w http.ResponseWriter, r *http.Request) {
 		act, err := s.svc.RenameUser(r.Context(), c, oldUID, req.NewUID)
 		switch {
 		case err == nil:
+		case errors.Is(err, service.ErrAdminEntry):
+			writeError(w, http.StatusForbidden, adminEntryMsg)
+			return
+		case errors.Is(err, service.ErrAdminUIDTaken):
+			writeError(w, http.StatusConflict, adminUIDTakenMsg)
+			return
 		case errors.Is(err, service.ErrRenamedWithoutLink):
 			// The rename is done and cannot be reported as failed; say what
 			// is left to do instead.
@@ -610,6 +646,53 @@ func (s *Server) handleRenameUser(w http.ResponseWriter, r *http.Request) {
 			noStore(w)
 		}
 		writeJSON(w, http.StatusOK, renamedUserDTO{OK: true, Activation: toActivationDTO(act)})
+	})
+}
+
+// --- account lock ---
+
+// Fixed answers for what stands in the way of a rename or a lock.
+const adminEntryMsg = "the admin account cannot be renamed or locked"
+const adminUIDTakenMsg = "the admin uid cannot be given to another user"
+const noPasswordMsg = "this account has no password, so there is nothing to lock"
+const passwordFormatMsg = "the password of this account is stored in a format weft cannot lock"
+
+// handleLockUser and handleUnlockUser switch an account off and on again
+// without touching what its password is: a locked account cannot bind anywhere,
+// and unlocking makes the password from before the lock work again.
+func (s *Server) handleLockUser(w http.ResponseWriter, r *http.Request) {
+	s.setLocked(w, r, true)
+}
+
+func (s *Server) handleUnlockUser(w http.ResponseWriter, r *http.Request) {
+	s.setLocked(w, r, false)
+}
+
+func (s *Server) setLocked(w http.ResponseWriter, r *http.Request, locked bool) {
+	uid := chi.URLParam(r, "uid")
+	s.withConn(w, r, func(c directory.Conn) {
+		err := s.svc.SetLocked(r.Context(), c, uid, locked)
+		switch {
+		case err == nil:
+		case errors.Is(err, service.ErrAdminEntry):
+			writeError(w, http.StatusForbidden, adminEntryMsg)
+			return
+		case errors.Is(err, directory.ErrNoPassword):
+			writeError(w, http.StatusConflict, noPasswordMsg)
+			return
+		case errors.Is(err, directory.ErrPasswordFormat):
+			writeError(w, http.StatusConflict, passwordFormatMsg)
+			return
+		default:
+			writeDirError(w, err)
+			return
+		}
+		if locked {
+			applog.Infof("lock: account %q locked", uid)
+		} else {
+			applog.Infof("lock: account %q unlocked", uid)
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 }
 

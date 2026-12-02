@@ -30,6 +30,12 @@ var (
 	ErrNotProvisioned = errors.New("directory: base structure not provisioned")
 	// ErrRangeExhausted is returned when no free uid/gid number is available.
 	ErrRangeExhausted = errors.New("directory: id range exhausted")
+	// ErrNoPassword is returned by SetLocked when the entry has no userPassword
+	// (or none the bound identity can read), so there is nothing to lock.
+	ErrNoPassword = errors.New("directory: entry has no password")
+	// ErrPasswordFormat is returned by SetLocked when a userPassword value is
+	// in a scheme weft does not lock on this server (see LockSchemes).
+	ErrPasswordFormat = errors.New("directory: password format cannot be locked")
 )
 
 // Directory is the entry point: it knows how to bind. All data operations are
@@ -53,13 +59,15 @@ type Directory interface {
 //
 // Password hashes are opaque to weft: it hashes client-side, writes the result
 // and leaves verification to the directory server, on bind. No method returns
-// userPassword, and weft never reads it to display, compare or verify it. The
-// one read is RenameUID on ldapd, which has no ModifyDN and must copy the value
-// verbatim into the new entry (as the rootdn, which bypasses ACLs). That is
-// why "by self =w" suffices on userPassword. It also means weft does not
-// restore an entry's previous userPassword value: putting an old password back
-// hashes the plaintext again (bcrypt), so the stored value changes even though
-// the password does not.
+// userPassword, and weft never reads it to display, compare or verify it. It
+// is read in two places, both as the admin (the rootdn, which bypasses ACLs):
+// RenameUID on ldapd, which has no ModifyDN and must copy the value verbatim
+// into the new entry, and the account lock, which rewrites the value in place
+// (SetLocked) and tells from it whether an entry is locked (User.Locked). That
+// is why "by self =w" suffices on userPassword. Apart from the lock weft does
+// not restore an entry's previous userPassword value: putting an old password
+// back hashes the plaintext again (bcrypt), so the stored value changes even
+// though the password does not.
 type Conn interface {
 	// WhoAmI returns the DN this connection is bound as.
 	WhoAmI() string
@@ -99,6 +107,14 @@ type Conn interface {
 	// derived from an activation link -- and the entry's activation marker
 	// notes expires, if marking is configured.
 	SetActivation(ctx context.Context, uid, hashedPassword string, expires time.Time) error
+	// SetLocked locks or unlocks a user's account by rewriting userPassword in
+	// place (see LockPassword): a locked entry keeps its password but cannot
+	// bind, and unlocking makes that password work again. Setting the state
+	// the entry is already in changes nothing. Locking fails with
+	// ErrNoPassword or ErrPasswordFormat when there is nothing weft could
+	// lock. SetPassword and SetActivation replace userPassword and thereby end
+	// a lock.
+	SetLocked(ctx context.Context, uid string, locked bool) error
 	// SetAdminPassword sets userPassword on the configured admin DN itself.
 	// That only works when admin_dn names a real entry; a synthetic rootdn
 	// (password in ldapd.conf / olcRootPW) has none and yields ErrNotFound.

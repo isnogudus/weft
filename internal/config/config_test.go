@@ -411,3 +411,25 @@ func TestActivationEnv(t *testing.T) {
 		t.Fatal("a malformed WEFT_ACTIVATION_LINK_TTL should fail")
 	}
 }
+
+func TestIsAdminEntry(t *testing.T) {
+	c := Default()
+	c.BaseDN = "dc=example,dc=org"
+	// Derived admin_dn: the admin's entry is the people entry of admin_uid.
+	if !c.IsAdminEntry("admin") || !c.IsAdminEntry("Admin") {
+		t.Error("the admin uid must count as the admin entry")
+	}
+	if c.IsAdminEntry("alice") {
+		t.Error("an ordinary user must not count as the admin entry")
+	}
+	// An explicit admin_dn may name a people entry under another uid.
+	c.AdminDN = "uid=root,ou=people,dc=example,dc=org"
+	if !c.IsAdminEntry("root") || !c.IsAdminEntry("admin") {
+		t.Error("both the entry admin_dn names and the admin uid are the admin's")
+	}
+	// A rootdn outside the people OU is nobody's user entry.
+	c.AdminDN = "cn=admin,dc=example,dc=org"
+	if c.IsAdminEntry("root") || c.IsAdminEntry("alice") {
+		t.Error("no user entry is the admin's when admin_dn lies elsewhere")
+	}
+}
