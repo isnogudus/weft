@@ -94,6 +94,9 @@ All notable changes to this project are documented here. The format is based on
   - API: `POST /api/users/lookup` with `{ uids, uidPrefixes, mails,
     uidNumbers }` returns the users matching any of them (admin only, up to
     2000 keys per request).
+- "Back" from the review of generated test users returns to the
+  generator's form, with what was entered there. It used to open the column
+  mapping, which belongs to an uploaded file and showed nothing sensible.
 - The test data for a single user and the "expired links" dialog fetch
   their users in one request instead of page by page.
   - API: `all=1` on `GET /api/users` returns every match in one answer.

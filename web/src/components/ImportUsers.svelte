@@ -662,7 +662,9 @@
         <p class="muted">{t('Importiere … {done}/{total}', { done: progress, total: committable.length })}</p>
       {/if}
       <div class="modal-actions">
-        <button onclick={() => (step = 'map')} disabled={committing}>{t('Zurück')}</button>
+        <!-- Back to where the rows came from: the generator's form for test
+             users, the column mapping for a file. -->
+        <button onclick={() => (step = testUsers ? 'file' : 'map')} disabled={committing}>{t('Zurück')}</button>
         <button class="primary" onclick={commit} disabled={committing || committable.length === 0}>
           {t('Import starten ({n} Benutzer)', { n: committable.length })}
         </button>
