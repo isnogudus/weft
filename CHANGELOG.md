@@ -33,6 +33,10 @@ All notable changes to this project are documented here. The format is based on
   `weft-passwords.csv` (was `weft-passwoerter.csv`). The columns are
   unchanged.
 
+- A tag with a pre-release part (`v0.8.0-rc1`) publishes a release candidate:
+  its own image tag and chart version and a GitHub pre-release. The image
+  tags `latest` and `<major>.<minor>` stay on the last full release.
+
 ### Fixed
 - The API no longer renames the entry the admin logs in with (`403`), nor
   another user onto the admin uid (`409`). The UI never offered the first;

@@ -466,7 +466,8 @@ helm install weft oci://ghcr.io/isnogudus/charts/weft \
 ```
 
 The image alone is `ghcr.io/isnogudus/weft:<version>` (also `:<major>.<minor>`
-and `:latest`). The chart ([`charts/weft`](charts/weft)) runs weft the way a
+and `:latest`). Release candidates are published under their full version
+only, e.g. `:0.8.0-rc1`, and never move the other two tags. The chart ([`charts/weft`](charts/weft)) runs weft the way a
 cluster expects:
 
 - **One replica.** Sessions live in memory, each holding the credentials weft

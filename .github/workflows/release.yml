@@ -4,6 +4,11 @@ name: Release
 # them to the matching GitHub release (created if it does not exist yet),
 # publish the container image (linux/amd64 + linux/arm64) and the Helm chart to
 # GHCR.
+#
+# A tag with a pre-release part (v0.8.0-rc1) is a release candidate: it gets
+# its own image tag and chart version and a GitHub pre-release, but leaves the
+# image tags a deployment may be following -- "latest" and "<major>.<minor>" --
+# where they are.
 
 on:
   push:
@@ -47,8 +52,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          prerelease=""
+          case "$TAG" in *-*) prerelease="--prerelease" ;; esac
           gh release view "$TAG" >/dev/null 2>&1 || \
-            gh release create "$TAG" --title "weft $TAG" \
+            gh release create "$TAG" --title "weft $TAG" $prerelease \
               --notes "Automated build for $TAG. See CHANGELOG.md."
           gh release upload "$TAG" \
             weft.openbsd-amd64 weft.openbsd-arm64 --clobber
@@ -69,10 +76,15 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
+          # "latest" is set by the raw line below and by nothing else.
+          flavor: |
+            latest=false
+          # For a pre-release tag the semver patterns yield the full version
+          # only ({{major}}.{{minor}} is skipped), and "latest" is switched off.
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
       - uses: docker/build-push-action@v6
         with:
           context: .
