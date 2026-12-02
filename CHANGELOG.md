@@ -27,7 +27,27 @@ All notable changes to this project are documented here. The format is based on
   - API: `GET /api/users?pending=expired`, and every user list answer
     carries `counts: { pending, expired, locked }` for the current search.
 
+- **When an account was activated.** With `activation_marker_attr`, redeeming
+  a link turns the marker into `weft-activated:<time>:<mac>`, and the user
+  details say "activated on ...". The note stays through later password
+  changes; a new link replaces it. It needs nothing beyond the `by self` rule
+  the marker needs anyway. Accounts activated before this version carry no
+  note.
+  - The note is signed with a key derived from `activation_secret`, and a
+    time is shown only if the signature fits the uid: a user can remove the
+    note but not make one up. Changing `activation_secret` hides the times
+    recorded so far.
+  - API: `activatedAt` on users.
+
 ### Changed
+- **Filter buttons above the user list.** "All", "Not activated (n)", "Link
+  expired (n)" and "Locked (n)" replace the checkboxes. Under the two
+  activation filters the list has a column saying until when each link is
+  good.
+- **A refused activation link says so and nothing else.** The activation
+  page used to keep its explanation and show the refusal as a small line
+  below it. It now shows "activation not possible" with the reason in a box
+  of its own, and what to do next.
 - The one-time CSV downloads have English file names:
   `weft-activation-links.csv` (was `weft-aktivierungslinks.csv`) and
   `weft-passwords.csv` (was `weft-passwoerter.csv`). The columns are

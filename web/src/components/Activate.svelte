@@ -4,6 +4,11 @@
   // pressed -- mail scanners and link previews fetch URLs, and a link that
   // activated on load would be used up (and its password shown to a bot)
   // before a human ever saw it.
+  //
+  // For the same reason the page looks the same for every well-formed link:
+  // whether one is still good is only learned by redeeming it, so opening
+  // links tells nobody anything. Once the server has refused a link, the
+  // page shows that and nothing else.
   import { api } from '../lib/api.js'
   import { t } from '../lib/i18n.svelte.js'
   import { copyText, isCompleteToken, parseActivationFragment } from '../lib/activation.js'
@@ -72,26 +77,44 @@
       <p class="muted">{t('Nach der Anmeldung können Sie es unter „Passwort ändern“ durch ein eigenes ersetzen.')}</p>
       <p style="margin-bottom:0"><a href="/">{t('Weiter zur Anmeldung')}</a></p>
     {:else if !uid || !isCompleteToken(token)}
-      <h2>{t('Konto aktivieren')}</h2>
-      <p class="error">{t('Dieser Link ist unvollständig. Bitte den Link vollständig aus der Nachricht kopieren.')}</p>
+      <h2>{t('Aktivierung nicht möglich')}</h2>
+      <p class="alert" role="alert">{t('Dieser Link ist unvollständig.')}</p>
+      <p>{t('Bitte den Link vollständig aus der Nachricht kopieren und erneut öffnen.')}</p>
+      <p style="margin-bottom:0"><a href="/">{t('Zur Anmeldung')}</a></p>
+    {:else if final}
+      <!-- Nothing but the verdict: the explanation of what activating does
+           would only bury it, and there is nothing left to press. -->
+      <h2>{t('Aktivierung nicht möglich')}</h2>
+      <p class="alert" role="alert">{error}</p>
+      {#if status === 401}
+        <p>{t('Wenn Sie Ihr Konto schon aktiviert haben, melden Sie sich mit Ihrem Passwort an. Andernfalls fordern Sie bitte bei der Administration einen neuen Link an.')}</p>
+      {:else if status === 410}
+        <p>{t('Bitte bei der Administration einen neuen Link anfordern.')}</p>
+      {/if}
       <p style="margin-bottom:0"><a href="/">{t('Zur Anmeldung')}</a></p>
     {:else}
       <h2>{t('Konto {uid} aktivieren', { uid })}</h2>
+      {#if error}<p class="alert" role="alert">{error}</p>{/if}
       <p class="muted">{t('Mit der Aktivierung wird ein Passwort für Sie erzeugt und einmalig angezeigt. Der Link ist danach verbraucht.')}</p>
-      {#if error}<p class="error">{error}</p>{/if}
-      {#if final}
-        {#if status !== 404}<p class="muted">{t('Bitte bei der Administration einen neuen Link anfordern.')}</p>{/if}
-        <p style="margin-bottom:0"><a href="/">{t('Zur Anmeldung')}</a></p>
-      {:else}
-        <button type="button" class="primary" style="width:100%" onclick={activate} disabled={busy}>
-          {busy ? t('Aktiviere …') : t('Konto aktivieren')}
-        </button>
-      {/if}
+      <button type="button" class="primary" style="width:100%" onclick={activate} disabled={busy}>
+        {busy ? t('Aktiviere …') : t('Konto aktivieren')}
+      </button>
     {/if}
   </div>
 </div>
 
 <style>
+  /* The verdict on a link has to be impossible to overlook. */
+  .alert {
+    background: #fbeceb;
+    border: 1px solid var(--danger);
+    border-radius: var(--radius);
+    color: var(--danger);
+    font-size: 1.05rem;
+    font-weight: 600;
+    padding: 0.8rem 0.9rem;
+    margin: 0.6rem 0 0.9rem;
+  }
   .password {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 1.6rem;

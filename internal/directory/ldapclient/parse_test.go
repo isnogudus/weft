@@ -19,7 +19,7 @@ func TestParseUserIgnoresAttributeNameCase(t *testing.T) {
 	cfg.ActivationSecret = "test-activation-secret-0123456789abcdef"
 	cfg.ActivationMarkerAttr = "businesscategory" // the schema spells it businessCategory
 	cfg.UserAttrs = []config.UserAttr{{Attr: "employeetype"}}
-	c := &conn{d: &Directory{cfg: cfg}, admin: true}
+	c := &conn{d: &Directory{cfg: cfg, markerKey: directory.NewMarkerKey(cfg.ActivationSecret)}, admin: true}
 
 	expires := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 	e := ldap.NewEntry("uid=alice,ou=people,dc=example,dc=org", map[string][]string{
@@ -55,6 +55,27 @@ func TestParseUserIgnoresAttributeNameCase(t *testing.T) {
 	}
 	if !u.Locked {
 		t.Error("lock not read from userPassword")
+	}
+
+	// After activation the same attribute says when that happened.
+	at := time.Date(2026, 12, 2, 11, 4, 31, 0, time.UTC)
+	e = ldap.NewEntry("uid=alice,ou=people,dc=example,dc=org", map[string][]string{
+		"uid": {"alice"}, "cn": {"Alice"}, "sn": {"Example"},
+		"businessCategory": {"retail", directory.ActivatedMarker(at, "alice", c.d.markerKey)},
+	})
+	u = c.parseUser(e)
+	if !u.ActivationExpires.IsZero() || !u.ActivatedAt.Equal(at) {
+		t.Errorf("activated entry: expires %v, activated %v", u.ActivationExpires, u.ActivatedAt)
+	}
+
+	// The user may write that attribute. A note weft did not sign for this
+	// uid -- copied from another entry here -- is not reported.
+	e = ldap.NewEntry("uid=bob,ou=people,dc=example,dc=org", map[string][]string{
+		"uid": {"bob"}, "cn": {"Bob"}, "sn": {"Example"},
+		"businessCategory": {directory.ActivatedMarker(at, "alice", c.d.markerKey)},
+	})
+	if u = c.parseUser(e); !u.ActivatedAt.IsZero() {
+		t.Errorf("foreign note: activated %v", u.ActivatedAt)
 	}
 }
 

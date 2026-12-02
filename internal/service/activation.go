@@ -233,8 +233,9 @@ func (s *Service) RenameUser(ctx context.Context, c directory.Conn, oldUID, newU
 
 // Activate redeems a link: it binds as uid with the password derived from
 // token, sets a freshly generated password and returns it. It needs no session
-// and no admin -- the user writes their own userPassword, and with it removes
-// the marker of the pending activation, if the directory keeps one.
+// and no admin -- the user writes their own userPassword, and with it turns the
+// marker of the pending activation into a note of when it was redeemed, if the
+// directory keeps one.
 func (s *Service) Activate(ctx context.Context, dir directory.Directory, uid, token string) (string, error) {
 	if !s.cfg.ActivationEnabled() {
 		return "", ErrActivationDisabled
@@ -272,7 +273,7 @@ func (s *Service) Activate(ctx context.Context, dir directory.Directory, uid, to
 	if err != nil {
 		return "", err
 	}
-	if err := c.SetPassword(ctx, uid, hash); err != nil {
+	if err := c.CompleteActivation(ctx, uid, hash, s.now()); err != nil {
 		return "", err
 	}
 	return pw, nil

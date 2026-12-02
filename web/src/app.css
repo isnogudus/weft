@@ -61,7 +61,7 @@ th { color: var(--muted); font-weight: 600; }
 tr.clickable { cursor: pointer; }
 tr.clickable:hover td { background: #eef2f0; }
 
-.tag { display: inline-block; background: #eef2f0; color: var(--accent); border-radius: 999px; padding: 0.05rem 0.55rem; font-size: 0.8rem; }
+.tag { display: inline-block; white-space: nowrap; background: #eef2f0; color: var(--accent); border-radius: 999px; padding: 0.05rem 0.55rem; font-size: 0.8rem; }
 
 .center-page { min-height: 100vh; display: grid; place-items: center; padding: 1rem; }
 .card { width: 100%; max-width: 380px; }

@@ -302,3 +302,124 @@ func TestRenameSparesTheAdmin(t *testing.T) {
 		t.Fatalf("rename of the entry admin_dn names: got %v, want ErrAdminEntry", err)
 	}
 }
+
+// activatedAt returns what the directory notes about when uid was activated.
+func activatedAt(t *testing.T, c directory.Conn, uid string) time.Time {
+	t.Helper()
+	u, err := c.GetUser(context.Background(), uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u.ActivatedAt
+}
+
+// Redeeming a link notes when that happened, in place of the "link
+// outstanding" marker. The note outlives later password changes and ends with
+// a new link.
+func TestActivationTimeIsRecorded(t *testing.T) {
+	s, f, admin := markerSetup(t)
+	ctx := context.Background()
+	act := createPending(t, s, admin, "alice")
+	if got := activatedAt(t, admin, "alice"); !got.IsZero() {
+		t.Fatalf("a pending account is not activated: %v", got)
+	}
+
+	at := time.Date(2026, 12, 2, 11, 4, 31, 0, time.UTC)
+	s.now = func() time.Time { return at }
+	pw, err := s.Activate(ctx, f, "alice", act.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := activatedAt(t, admin, "alice"); !got.Equal(at) {
+		t.Fatalf("activated at %v, want %v", got, at)
+	}
+	if got := marker(t, admin, "alice"); !got.IsZero() {
+		t.Fatalf("nothing is outstanding after activation: %v", got)
+	}
+
+	// The user changes their password, then the admin sets one: the account
+	// was still activated when it was.
+	alice, err := f.BindUser(ctx, "alice", pw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPassword(ctx, alice, "alice", "chosen-by-alice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPassword(ctx, admin, "alice", "set-by-the-admin"); err != nil {
+		t.Fatal(err)
+	}
+	if got := activatedAt(t, admin, "alice"); !got.Equal(at) {
+		t.Fatalf("after password changes: activated at %v, want %v", got, at)
+	}
+
+	// A new link puts the account back to waiting for its user.
+	if _, err := s.IssueActivation(ctx, admin, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if got := activatedAt(t, admin, "alice"); !got.IsZero() {
+		t.Fatalf("after a new link: activated at %v, want none", got)
+	}
+	if marker(t, admin, "alice").IsZero() {
+		t.Fatal("the new link should be noted as outstanding")
+	}
+}
+
+// A password from the admin ends the pending state without the user ever
+// having redeemed a link, so no activation is noted.
+func TestAdminPasswordIsNotAnActivation(t *testing.T) {
+	s, _, admin := markerSetup(t)
+	ctx := context.Background()
+	createPending(t, s, admin, "alice")
+	if err := s.SetPassword(ctx, admin, "alice", "set-by-the-admin"); err != nil {
+		t.Fatal(err)
+	}
+	if got := activatedAt(t, admin, "alice"); !got.IsZero() {
+		t.Fatalf("activated at %v, want none", got)
+	}
+}
+
+// Without the marker attribute, or without the right to write it, activation
+// works and nothing is noted.
+func TestActivationTimeNeedsTheMarker(t *testing.T) {
+	ctx := context.Background()
+
+	s, f, admin := activationSetup(t) // no activation_marker_attr
+	act := createPending(t, s, admin, "alice")
+	if _, err := s.Activate(ctx, f, "alice", act.Token); err != nil {
+		t.Fatal(err)
+	}
+	if got := activatedAt(t, admin, "alice"); !got.IsZero() {
+		t.Fatalf("without the marker: activated at %v, want none", got)
+	}
+
+	s, f, admin = markerSetup(t)
+	f.SetSelfMarkerWrite(false)
+	act = createPending(t, s, admin, "bob")
+	if _, err := s.Activate(ctx, f, "bob", act.Token); err != nil {
+		t.Fatal(err)
+	}
+	if got := activatedAt(t, admin, "bob"); !got.IsZero() {
+		t.Fatalf("without write access: activated at %v, want none", got)
+	}
+}
+
+// A rename copies the entry, and the note of the activation with it.
+func TestActivationTimeSurvivesRename(t *testing.T) {
+	s, f, admin := markerSetup(t)
+	ctx := context.Background()
+	act := createPending(t, s, admin, "alice")
+	if _, err := s.Activate(ctx, f, "alice", act.Token); err != nil {
+		t.Fatal(err)
+	}
+	want := activatedAt(t, admin, "alice")
+	if want.IsZero() {
+		t.Fatal("activation was not noted")
+	}
+	if _, err := s.RenameUser(ctx, admin, "alice", "alicia"); err != nil {
+		t.Fatal(err)
+	}
+	if got := activatedAt(t, admin, "alicia"); !got.Equal(want) {
+		t.Fatalf("after the rename: activated at %v, want %v", got, want)
+	}
+}

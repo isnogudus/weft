@@ -348,7 +348,7 @@ examples do for the `[[user_attr]]` tables).
 | `bcrypt_cost` | `12` | `WEFT_BCRYPT_COST` | cost of the `{CRYPT}$2b$` hash weft writes |
 | `max_password_length` | `72` | — | bcrypt truncates beyond 72 bytes |
 | **Activation links** | | | |
-| `activation_secret` | *(empty = off)* | `WEFT_ACTIVATION_SECRET` | HMAC key for [activation links](#activation-links), at least 32 characters; changing it invalidates every link not yet redeemed |
+| `activation_secret` | *(empty = off)* | `WEFT_ACTIVATION_SECRET` | HMAC key for [activation links](#activation-links), at least 32 characters; changing it invalidates every link not yet redeemed and hides the recorded activation times |
 | `activation_link_ttl` | `168h` | `WEFT_ACTIVATION_LINK_TTL` | how long a link stays redeemable after it was issued |
 | `activation_marker_attr` | *(empty = off)* | `WEFT_ACTIVATION_MARKER_ATTR` | LDAP attribute in which weft notes an outstanding link, so the user list can show [who has not activated yet](#pending-activations); needs a `by self` write rule for that attribute |
 | **Sandbox (Unix; no-op elsewhere)** | | | |
@@ -579,21 +579,51 @@ businessCategory: weft-activation:2026-12-06T00:00:00Z
 The value is the link's expiry and nothing else: no token, no part of the
 link. Reading it tells only that the account has not been activated. With
 the option set, the user list marks such users ("not activated" / "link
-expired"), counts them, and can show only them; the user details say until
-when the link is valid.
+expired") and counts them. The filter buttons above the list — "Not
+activated", "Link expired", next to "Locked" — show only them, with a column
+saying until when each link is good; the user details say the same.
+
+When the user redeems the link, the value changes to the time that happened,
+signed by weft:
+
+```
+businessCategory: weft-activated:2026-12-02T11:04:31Z:9f2c41d07a6e5b3c8d1f0a2b4c6e8f10
+```
+
+The user details then read "activated on …", which is what to look at when
+someone says the activation did not work. The note stays through later
+password changes and is replaced by a new link.
+
+The last part is a MAC over the uid and the time, keyed from
+`activation_secret`. weft shows an activation time only if it fits, so a
+user — who may write the attribute — can remove the note or put back an
+earlier one of their own, but cannot make up a time or copy someone else's.
+Three things follow from the signature:
+
+- A rename through weft signs the note for the new uid. A rename done
+  elsewhere leaves a note that no longer fits, and no time is shown.
+- Changing `activation_secret` makes every existing note unverifiable: the
+  activation times disappear from the user details.
+- Several weft instances in front of one directory need the same secret to
+  show each other's notes, as they do for the links.
 
 - **Written** by the admin when a link is issued, on creation, import or
   "Create activation link".
-- **Removed** by the user, in the same modify that sets their password on
-  activation, and by the admin when a password is set through weft. A new
-  link replaces it.
+- **Turned into the activation time** by the user, in the same modify that
+  sets their password on activation.
+- **Removed** by the admin when a password is set through weft for a pending
+  account: nobody redeemed a link, so no activation is noted. A new link
+  replaces whatever was there.
 - **Display only.** Whether a link works is decided by `userPassword` and the
-  link's own expiry. The marker never is consulted for that.
+  link's own expiry. The marker never is consulted for that. A missing
+  activation time proves nothing either: the user can remove the note.
+  weft's log has the event (`activation: uid "alice" activated`) from the
+  server's side.
 
 Pick an attribute that the user entries' object classes allow (with weft's
 `inetOrgPerson` entries e.g. `businessCategory` or `employeeType`), that
 takes more than one value if anything else is stored in it — weft only ever
-touches its own `weft-activation:` value — and that no other service uses or
+touches its own `weft-activation:` / `weft-activated:` value — and that no other service uses or
 displays. It must not be one weft manages itself or a `[[user_attr]]`.
 
 **The directory needs one more rule**: users must be able to write that
@@ -931,7 +961,8 @@ format weft does not lock. A locked user carries `locked: true`.
 `{ pending, expired, locked }` over everything `q` matches, whatever status
 filter narrows the page. `locked=1` lists locked accounts only.
 With `activation_marker_attr`, a user whose activation link is outstanding
-carries `pendingActivation: { expires, expired }`, `pending=1` narrows the
+carries `pendingActivation: { expires, expired }`, one who redeemed a link
+`activatedAt`, `pending=1` narrows the
 list to those users, `pending=expired` to those whose link has run out, and
 `GET /meta` says `activationMarker: true`.
 LDAP has no offset-based pagination, so the term-filtered result set is

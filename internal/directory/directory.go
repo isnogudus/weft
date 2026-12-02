@@ -97,11 +97,18 @@ type Conn interface {
 	// "{CRYPT}$2b$...."). weft always hashes client-side; the directory never
 	// hashes on write (see Conn on reading hashes back).
 	//
-	// A password ends a pending activation, so the entry's activation marker
-	// is removed in the same modify. For a user writing their own entry that
-	// takes write access to the marker attribute; where the directory refuses
-	// it, the password is still set and the marker stays behind (logged).
+	// A password ends a pending activation, so the entry's "link outstanding"
+	// marker is removed in the same modify; a note of an earlier activation
+	// stays. For a user writing their own entry that takes write access to the
+	// marker attribute; where the directory refuses it, the password is still
+	// set and the marker stays behind (logged).
 	SetPassword(ctx context.Context, uid, hashedPassword string) error
+	// CompleteActivation is SetPassword for the request that redeems an
+	// activation link: in the same modify the marker changes from "link
+	// outstanding" to a signed "activated at at", if marking is configured.
+	// It runs on the user's own connection and falls back like SetPassword
+	// where the directory refuses the marker.
+	CompleteActivation(ctx context.Context, uid, hashedPassword string, at time.Time) error
 	// SetActivation puts an existing user into the pending state: userPassword
 	// becomes the given pre-hashed value -- the hash of the bind password
 	// derived from an activation link -- and the entry's activation marker
@@ -123,7 +130,9 @@ type Conn interface {
 	// RenameUID changes a user's uid. OpenLDAP renames via ModifyDN (atomic for
 	// the entry); ldapd has no ModifyDN, so there the implementation performs
 	// add-new -> fixup memberUid in all supplementary groups -> delete-old (not
-	// atomic; see README). Both fix up memberUid afterwards.
+	// atomic; see README). Both fix up memberUid afterwards, and both sign
+	// the note of a redeemed activation link for the new uid (see
+	// Markers.Renamed).
 	RenameUID(ctx context.Context, oldUID, newUID string) error
 
 	// CreateBaseDN creates the base/suffix entry itself (e.g. dc=example,dc=org).

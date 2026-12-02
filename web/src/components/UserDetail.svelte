@@ -136,6 +136,11 @@
                 {/if}
               </td>
             </tr>
+          {:else if user.activatedAt}
+            <tr>
+              <th>{t('Aktivierung')}</th>
+              <td title={user.activatedAt}>{t('Aktiviert am {date}', { date: formatExpiry(user.activatedAt, i18n.lang) })}</td>
+            </tr>
           {:else if activationEnabled && !markerEnabled}
             <!-- Without the marker there is nothing to show, and saying so
                  beats a row that is silently missing. -->

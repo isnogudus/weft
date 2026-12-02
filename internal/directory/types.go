@@ -32,6 +32,12 @@ type User struct {
 	// It is read back from the entry; CreateUser writes it, UpdateUser leaves
 	// the marker alone whatever this field says.
 	ActivationExpires time.Time
+	// ActivatedAt is when the user redeemed an activation link, as noted in
+	// the entry by that request and signed by weft (see ActivatedMarker).
+	// Zero if there is no note that verifies -- the account never had a link,
+	// got its password from the admin, marking is not configured, or the note
+	// was removed or tampered with. Read back only; a new link clears it.
+	ActivatedAt time.Time
 
 	// Locked is set when the entry's password is locked (see LockPassword):
 	// the account exists and keeps its password, but cannot bind. It is read

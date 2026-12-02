@@ -62,6 +62,9 @@ type userDTO struct {
 	// PendingActivation is set while the directory marks an activation link
 	// as outstanding for the user (config: activation_marker_attr).
 	PendingActivation *pendingActivationDTO `json:"pendingActivation,omitempty"`
+	// ActivatedAt is when the user redeemed an activation link, as the
+	// directory notes it (config: activation_marker_attr).
+	ActivatedAt *time.Time `json:"activatedAt,omitempty"`
 	// Locked is set for an account whose password is locked: it cannot log in
 	// anywhere until it is unlocked or given a new password or link.
 	Locked bool `json:"locked,omitempty"`
@@ -150,6 +153,10 @@ func toUserDTO(u *directory.User) userDTO {
 	}
 	d.Extra = u.Extra
 	d.Locked = u.Locked
+	if !u.ActivatedAt.IsZero() {
+		at := u.ActivatedAt.UTC()
+		d.ActivatedAt = &at
+	}
 	if !u.ActivationExpires.IsZero() {
 		d.PendingActivation = &pendingActivationDTO{
 			Expires: u.ActivationExpires.UTC(),

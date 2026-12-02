@@ -307,3 +307,37 @@ func TestExpiredFilterAndCounts(t *testing.T) {
 		t.Fatalf("counts for q=bob = %+v", got.Counts)
 	}
 }
+
+// The API says when a user redeemed their link, and stops saying it once a
+// new link is issued.
+func TestActivatedAtIsReported(t *testing.T) {
+	ts := markerTestServer(t, nil)
+	admin := adminClient(t, ts)
+	act := createPending(t, admin, "alice")
+	if got := getUser(t, admin, "alice"); got.ActivatedAt != nil {
+		t.Fatalf("pending user: activatedAt = %v", got.ActivatedAt)
+	}
+
+	before := time.Now().Add(-2 * time.Second)
+	if resp, _, _ := activate(t, ts, "alice", act.Token); resp.StatusCode != http.StatusOK {
+		t.Fatalf("activate: %d", resp.StatusCode)
+	}
+	got := getUser(t, admin, "alice")
+	if got.ActivatedAt == nil || got.ActivatedAt.Before(before) || got.ActivatedAt.After(time.Now().Add(2*time.Second)) {
+		t.Fatalf("activatedAt = %v, want about now", got.ActivatedAt)
+	}
+	if got.PendingActivation != nil {
+		t.Fatalf("still pending after activation: %+v", got.PendingActivation)
+	}
+	// The list carries it too.
+	if l := listUsers(t, admin, ""); len(l.Users) != 1 || l.Users[0].ActivatedAt == nil {
+		t.Fatalf("list: %+v", l.Users)
+	}
+
+	if resp, b := admin.do(http.MethodPost, "/api/users/alice/activation", nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("issue activation: %d %s", resp.StatusCode, b)
+	}
+	if got := getUser(t, admin, "alice"); got.ActivatedAt != nil || got.PendingActivation == nil {
+		t.Fatalf("after a new link: %+v", got)
+	}
+}

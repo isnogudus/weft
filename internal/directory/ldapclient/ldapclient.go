@@ -58,6 +58,9 @@ type Directory struct {
 	cfg     config.Config
 	tlsCfg  *tls.Config              // built once at New(); nil for ldapi/plain
 	dialRaw func() (net.Conn, error) // opens a raw (un-TLS'd) connection
+	// markerKey signs and verifies the note of a redeemed activation link;
+	// zero without activation_secret.
+	markerKey directory.MarkerKey
 }
 
 // New returns a Directory for the given configuration. dialRaw opens a raw,
@@ -69,7 +72,7 @@ type Directory struct {
 // the system trust store now -- so that no certificate file is read after the
 // process is sandboxed (chroot/unveil) at startup.
 func New(cfg config.Config, dialRaw func() (net.Conn, error)) (*Directory, error) {
-	d := &Directory{cfg: cfg, dialRaw: dialRaw}
+	d := &Directory{cfg: cfg, dialRaw: dialRaw, markerKey: directory.NewMarkerKey(cfg.ActivationSecret)}
 	if !cfg.IsLDAPI() && cfg.TLSMode != config.TLSPlain {
 		t, err := buildTLSConfig(cfg)
 		if err != nil {
@@ -423,8 +426,9 @@ func (c *conn) parseUser(e *ldap.Entry) *directory.User {
 		}
 	}
 	if c.d.cfg.ActivationMarkerEnabled() {
-		u.ActivationExpires, _, _ = directory.SplitActivationMarker(
-			e.GetEqualFoldAttributeValues(c.d.cfg.ActivationMarkerAttr))
+		m := directory.ParseMarkers(e.GetEqualFoldAttributeValues(c.d.cfg.ActivationMarkerAttr))
+		// An activation time counts only with a signature for this uid.
+		u.ActivationExpires, u.ActivatedAt = m.Expires, m.Activated(u.UID, c.d.markerKey)
 	}
 	u.Locked = directory.PasswordLocked(e.GetEqualFoldAttributeValues("userPassword"))
 	return u
@@ -610,6 +614,32 @@ func (c *conn) modifyMail(m *ldap.ModifyRequest, mail *directory.MailProfile) {
 }
 
 func (c *conn) SetPassword(_ context.Context, uid, hashedPassword string) error {
+	// A password ends a pending activation. The marker goes in the same
+	// modify, so the entry never says "pending" while holding a real password.
+	return c.setPasswordAndMarker(uid, hashedPassword, func(m directory.Markers) ([]string, bool) {
+		return m.WithoutPending(uid, c.d.markerKey), m.Pending
+	})
+}
+
+func (c *conn) CompleteActivation(_ context.Context, uid, hashedPassword string, at time.Time) error {
+	// Noted whether or not the entry said "pending": a link issued before
+	// marking was configured is redeemed just the same.
+	return c.setPasswordAndMarker(uid, hashedPassword, func(m directory.Markers) ([]string, bool) {
+		return m.WithActivated(at, uid, c.d.markerKey), true
+	})
+}
+
+// setPasswordAndMarker replaces userPassword and, in the same modify, rewrites
+// the marker attribute to what rewrite returns for its current values (write
+// reports whether there is anything to change).
+//
+// The password always wins over the marker. Not being able to look at the
+// marker is no reason to refuse the password: an entry that is missing fails
+// the modify just the same. And where the directory lets this identity write
+// userPassword but not the marker attribute -- the "by self" rule for it is
+// missing -- the password is set alone and the stale marker is left to the
+// admin, who is told here what to fix.
+func (c *conn) setPasswordAndMarker(uid, hashedPassword string, rewrite func(directory.Markers) (values []string, write bool)) error {
 	dn := c.d.cfg.UserDN(uid)
 	passwordOnly := func() error {
 		m := ldap.NewModifyRequest(dn, nil)
@@ -619,30 +649,26 @@ func (c *conn) SetPassword(_ context.Context, uid, hashedPassword string) error 
 	if !c.d.cfg.ActivationMarkerEnabled() {
 		return passwordOnly()
 	}
-	// A password ends a pending activation. The marker goes in the same
-	// modify, so the entry never says "pending" while holding a real password.
-	// Not being able to look for the marker is no reason to refuse the
-	// password: an entry that is missing fails the modify just the same.
-	others, marked, err := c.markerValues(dn)
-	if err != nil || !marked {
+	cur, err := c.markers(dn)
+	if err != nil {
+		return passwordOnly()
+	}
+	values, write := rewrite(cur)
+	if !write {
 		return passwordOnly()
 	}
 	attr := c.d.cfg.ActivationMarkerAttr
 	m := ldap.NewModifyRequest(dn, nil)
 	m.Replace("userPassword", []string{hashedPassword})
-	m.Replace(attr, others)
+	m.Replace(attr, values)
 	err = mapErr(c.modify(m))
 	if !errors.Is(err, directory.ErrPermission) {
 		return err
 	}
-	// The directory lets this identity write userPassword but not the marker
-	// attribute -- the "by self" rule for it is missing. The password matters
-	// more than the display: set it alone and leave the stale marker to the
-	// admin, who is told here what to fix.
 	if err := passwordOnly(); err != nil {
 		return err
 	}
-	applog.Warnf("activation marker on %q not removed: no write access to %s as %q; "+
+	applog.Warnf("activation marker on %q not updated: no write access to %s as %q; "+
 		"grant users write access to their own %s (see README, \"Pending activations\")",
 		dn, attr, c.dn, attr)
 	return nil
@@ -653,32 +679,53 @@ func (c *conn) SetActivation(_ context.Context, uid, hashedPassword string, expi
 	m := ldap.NewModifyRequest(dn, nil)
 	m.Replace("userPassword", []string{hashedPassword})
 	if c.d.cfg.ActivationMarkerEnabled() {
-		others, _, err := c.markerValues(dn)
+		cur, err := c.markers(dn)
 		if err != nil {
 			return err
 		}
-		m.Replace(c.d.cfg.ActivationMarkerAttr,
-			append(others, directory.ActivationMarker(expires)))
+		m.Replace(c.d.cfg.ActivationMarkerAttr, cur.WithPending(expires))
 	}
 	return mapErr(c.modify(m))
 }
 
-// markerValues reads the marker attribute of dn and returns the values that
-// are not weft's (to be kept by whoever rewrites the attribute) and whether
-// one of weft's is among them.
-func (c *conn) markerValues(dn string) (others []string, marked bool, err error) {
+// resignMarker follows a ModifyDN from oldUID to newUID: the note of an
+// activation is signed for the uid and has to be signed for the new one, or
+// the activation time is no longer shown. The rename itself is done by then,
+// so a failure here is logged and not returned.
+func (c *conn) resignMarker(oldUID, newUID string) {
+	if !c.d.cfg.ActivationMarkerEnabled() {
+		return
+	}
+	dn := c.d.cfg.UserDN(newUID)
+	cur, err := c.markers(dn)
+	if err == nil {
+		values, changed := cur.Renamed(oldUID, newUID, c.d.markerKey)
+		if !changed {
+			return
+		}
+		m := ldap.NewModifyRequest(dn, nil)
+		m.Replace(c.d.cfg.ActivationMarkerAttr, values)
+		err = mapErr(c.modify(m))
+	}
+	if err != nil {
+		applog.Warnf("activation marker on %q not signed for the new uid (renamed from %q): %v; "+
+			"the activation time of this account is no longer shown", dn, oldUID, err)
+	}
+}
+
+// markers reads the marker attribute of dn.
+func (c *conn) markers(dn string) (directory.Markers, error) {
 	attr := c.d.cfg.ActivationMarkerAttr
 	req := ldap.NewSearchRequest(dn, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 0, false,
 		"(objectClass=*)", []string{attr}, nil)
 	res, err := c.search(req)
 	if err != nil {
-		return nil, false, mapErr(err)
+		return directory.Markers{}, mapErr(err)
 	}
 	if len(res.Entries) == 0 {
-		return nil, false, directory.ErrNotFound
+		return directory.Markers{}, directory.ErrNotFound
 	}
-	_, others, marked = directory.SplitActivationMarker(res.Entries[0].GetEqualFoldAttributeValues(attr))
-	return others, marked, nil
+	return directory.ParseMarkers(res.Entries[0].GetEqualFoldAttributeValues(attr)), nil
 }
 
 // SetLocked rewrites userPassword in place. The read needs the admin's
@@ -743,6 +790,7 @@ func (c *conn) renameModifyDN(ctx context.Context, oldUID, newUID string) error 
 	if err := mapErr(c.modifyDN(req)); err != nil {
 		return err
 	}
+	c.resignMarker(oldUID, newUID)
 	groups, err := c.groupsWithMember(oldUID)
 	if err != nil {
 		return err
@@ -773,6 +821,12 @@ func (c *conn) renameCopyDelete(ctx context.Context, oldUID, newUID string) erro
 		vals := a.Values
 		if strings.EqualFold(a.Name, c.d.cfg.UserIDAttr) {
 			vals = []string{newUID}
+		}
+		if c.d.cfg.ActivationMarkerEnabled() && strings.EqualFold(a.Name, c.d.cfg.ActivationMarkerAttr) {
+			// The note of an activation is signed for the uid.
+			if resigned, ok := directory.ParseMarkers(vals).Renamed(oldUID, newUID, c.d.markerKey); ok {
+				vals = resigned
+			}
 		}
 		add.Attribute(a.Name, vals)
 	}

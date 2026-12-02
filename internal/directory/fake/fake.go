@@ -278,6 +278,7 @@ func (c *conn) CreateUser(_ context.Context, u directory.User, hashedPassword st
 		return directory.ErrAlreadyExists
 	}
 	nu := cloneUser(&u)
+	nu.ActivatedAt = time.Time{}
 	if !c.f.marker {
 		nu.ActivationExpires = time.Time{}
 	}
@@ -299,6 +300,7 @@ func (c *conn) UpdateUser(_ context.Context, u directory.User) error {
 	// A profile update does not touch the activation marker.
 	nu := cloneUser(&u)
 	nu.ActivationExpires = cur.ActivationExpires
+	nu.ActivatedAt = cur.ActivatedAt
 	c.f.users[u.UID] = nu
 	return nil
 }
@@ -336,9 +338,31 @@ func (c *conn) SetPassword(_ context.Context, uid, hashedPassword string) error 
 	delete(c.f.creds, uid) // a reset supersedes any injected plaintext credential
 	// A password ends a pending activation; the marker goes with it unless the
 	// user lacks the right to write it (the real client then sets the password
-	// alone and logs the stale marker).
+	// alone and logs the stale marker). What is noted about an earlier
+	// activation stays.
 	if c.admin || !c.f.noSelfMarkers {
 		u.ActivationExpires = time.Time{}
+	}
+	return nil
+}
+
+func (c *conn) CompleteActivation(_ context.Context, uid, hashedPassword string, at time.Time) error {
+	c.f.mu.Lock()
+	defer c.f.mu.Unlock()
+	if !c.ownsOrAdmin(uid) {
+		return directory.ErrPermission
+	}
+	u, ok := c.f.users[uid]
+	if !ok {
+		return directory.ErrNotFound
+	}
+	c.f.hashes[uid] = hashedPassword
+	delete(c.f.creds, uid)
+	// The marker changes from "link outstanding" to "activated at", under the
+	// same condition as in SetPassword.
+	if c.f.marker && (c.admin || !c.f.noSelfMarkers) {
+		u.ActivationExpires = time.Time{}
+		u.ActivatedAt = at.UTC().Truncate(time.Second)
 	}
 	return nil
 }
@@ -362,6 +386,7 @@ func (c *conn) SetActivation(_ context.Context, uid, hashedPassword string, expi
 	delete(c.f.creds, uid)
 	if c.f.marker {
 		u.ActivationExpires = expires
+		u.ActivatedAt = time.Time{} // back to waiting for the user
 	}
 	return nil
 }

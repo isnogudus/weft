@@ -428,6 +428,21 @@ Stage 2:
 - To know whether there is a marker to remove, weft reads the attribute as
   the user. Where the directory lets users write it but not read it, the
   marker stays behind without a warning.
+- On activation the user's modify does not just remove the marker but
+  replaces it with `weft-activated:<time RFC 3339>:<mac>`, so the user
+  details can say when an account was activated. The user may write that
+  attribute, so the value is signed: the MAC is HMAC-SHA256 over the
+  lower-case uid, a NUL byte and the time, truncated to 16 bytes, under a key
+  derived from `activation_secret` (HMAC-SHA256 of a fixed label, which keeps
+  it apart from the bind password derivation). weft reports the time only if
+  the MAC fits the entry's uid. That leaves a user two things: removing the
+  note, and putting back an earlier genuine note of the same uid. A rename
+  through weft signs the note for the new uid, on the admin's connection and
+  only if it was valid for the old one.
+- The activation page does not ask the server whether a link is still good
+  when it opens: every well-formed link gets the same page, and only
+  redeeming one tells. Once the server has refused a link, the page shows
+  that verdict and nothing else.
 - Besides the filter, the user list counts the users not yet activated.
 - Expired, unredeemed accounts are shown as such and not cleaned up
   automatically: nothing in a marker may cost an account its password. The

@@ -152,8 +152,6 @@ const en = {
   'Aktivierungslink': 'Activation link',
   'Aktivierungslink erzeugen': 'Create activation link',
   'Neuen Link erzeugen': 'Create a new link',
-  'davon {n} noch nicht aktiviert': '{n} of them not activated yet',
-  'Nur nicht aktivierte': 'Not activated only',
   'Alle Benutzer sind aktiviert.': 'All users are activated.',
   'Nicht aktiviert': 'Not activated',
   'Link abgelaufen': 'Link expired',
@@ -168,8 +166,21 @@ const en = {
     'Not recorded. weft shows whether an activation link is still outstanding only if activation_marker_attr is set.',
   'Offene Aktivierungslinks werden nicht angezeigt, weil activation_marker_attr nicht gesetzt ist.':
     'Outstanding activation links are not shown, because activation_marker_attr is not set.',
+  'Aktiviert am {date}': 'Activated on {date}',
+  'Anzeigen:': 'Show:',
+  'Alle': 'All',
+  'Nicht aktiviert ({n})': 'Not activated ({n})',
+  'Link abgelaufen ({n})': 'Link expired ({n})',
+  'Gesperrt ({n})': 'Locked ({n})',
+  'Link gültig bis': 'Link valid until',
+  'Abgelaufene Links bearbeiten …': 'Handle expired links …',
+  'Aktivierung nicht möglich': 'Activation not possible',
+  'Dieser Link ist unvollständig.': 'This link is incomplete.',
+  'Bitte den Link vollständig aus der Nachricht kopieren und erneut öffnen.':
+    'Please copy the complete link from the message and open it again.',
+  'Wenn Sie Ihr Konto schon aktiviert haben, melden Sie sich mit Ihrem Passwort an. Andernfalls fordern Sie bitte bei der Administration einen neuen Link an.':
+    'If you have already activated your account, log in with your password. Otherwise please ask the administration for a new link.',
   // Expired activation links
-  'Abgelaufene Links ({n})': 'Expired links ({n})',
   'Neue Links ausstellen oder die Konten löschen': 'Issue new links or delete the accounts',
   'Abgelaufene Aktivierungslinks': 'Expired activation links',
   'Keine abgelaufenen Links.': 'No expired links.',
@@ -194,8 +205,6 @@ const en = {
   'Entsperren': 'Unlock',
   'Gesperrt': 'Locked',
   'Status': 'Status',
-  '{n} gesperrt': '{n} locked',
-  'Nur gesperrte': 'Locked only',
   'Keine gesperrten Benutzer.': 'No locked users.',
   'Anmelden ist nicht möglich, das Passwort bleibt erhalten.': 'Logging in is not possible; the password is kept.',
   'Konto "{uid}" sperren? Anmelden ist dann nicht mehr möglich, weder hier noch bei Anwendungen, die das Verzeichnis nutzen. Das Passwort bleibt erhalten und gilt nach dem Entsperren wieder.':
@@ -261,8 +270,6 @@ const en = {
   'Zur Anmeldung': 'Go to sign in',
   'Dieser Link ist ungültig oder wurde bereits verwendet.': 'This link is invalid or has already been used.',
   'Dieser Link ist abgelaufen.': 'This link has expired.',
-  'Dieser Link ist unvollständig. Bitte den Link vollständig aus der Nachricht kopieren.':
-    'This link is incomplete. Please copy the whole link from the message.',
   'Aktivierungslinks sind auf diesem Server nicht eingerichtet.': 'Activation links are not set up on this server.',
   'Bitte bei der Administration einen neuen Link anfordern.': 'Please ask your administrator for a new link.',
 
