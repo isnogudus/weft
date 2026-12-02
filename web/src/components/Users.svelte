@@ -135,6 +135,9 @@
     <button class:active={filter === 'expired'} onclick={() => setFilter('expired')}>{t('Link abgelaufen ({n})', { n: expiredTotal })}</button>
   {/if}
   <button class:active={filter === 'locked'} onclick={() => setFilter('locked')}>{t('Gesperrt ({n})', { n: lockedTotal })}</button>
+  <!-- Fetches list and counts anew and keeps search, filter and page -- a
+       reload of the browser page would drop all three. -->
+  <button class="refresh" onclick={reload} disabled={loading}>{t('Aktualisieren')}</button>
 </div>
 
 {#if error}<p class="error">{error}</p>{/if}
@@ -240,5 +243,6 @@
   .tag.expired { background: #fbeceb; color: var(--danger); }
   .filters { margin-bottom: 1rem; flex-wrap: wrap; gap: 0.4rem; }
   .filters button { padding: 0.25rem 0.7rem; font-size: 0.88rem; border-radius: 999px; }
+  .filters .refresh { margin-left: auto; border-radius: var(--radius); }
   td.overdue { color: var(--danger); }
 </style>

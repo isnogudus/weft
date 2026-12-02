@@ -1,14 +1,18 @@
 <script>
+  import { tick } from 'svelte'
   import { api } from '../lib/api.js'
   import { app } from '../lib/store.svelte.js'
   import { t, i18n } from '../lib/i18n.svelte.js'
   import ActivationLink from './ActivationLink.svelte'
   import { formatExpiry } from '../lib/activation.js'
 
-  let { user, onClose, onEdit, onRename, onChanged } = $props()
+  let { user: opened, onClose, onEdit, onRename, onChanged } = $props()
+  // The dialog shows the user as the list had it and can fetch it anew
+  // ("Refresh"), so its own copy is state.
+  let user = $state(opened)
   // Renaming the admin's own entry would leave admin_dn pointing at nothing,
   // and locking it would shut the admin out. The server refuses both.
-  const isAdminEntry = (app.meta?.adminUid || '').toLowerCase() === user.uid.toLowerCase()
+  const isAdminEntry = (app.meta?.adminUid || '').toLowerCase() === opened.uid.toLowerCase()
   let groups = $state([])
   const activationEnabled = !!app.meta?.activationEnabled
   let activation = $state(null) // freshly issued { token, expires }
@@ -16,8 +20,10 @@
   let error = $state('')
   // A locked account keeps its password but cannot log in. The list behind
   // this dialog is refreshed through onChanged; this is the dialog's own view.
-  let locked = $state(!!user.locked)
+  let locked = $state(!!opened.locked)
   let locking = $state(false)
+  let refreshing = $state(false)
+  let linkBox = $state(null) // the box showing a freshly issued link
 
   async function toggleLock() {
     const question = locked
@@ -56,10 +62,32 @@
       activation = await api.post(`/users/${user.uid}/activation`)
       locked = false // the link replaced what the lock was kept in
       onChanged?.()
+      // The button sits at the bottom of the dialog, the link at its top.
+      await tick()
+      linkBox?.closest('.modal')?.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err) {
       error = err.message || t('Fehlgeschlagen.')
     } finally {
       issuing = false
+    }
+  }
+  // Fetches the user anew: has the link been redeemed, was the account
+  // locked elsewhere? The list behind the dialog follows.
+  async function refresh() {
+    refreshing = true
+    error = ''
+    try {
+      const fresh = await api.get(`/users/${user.uid}`)
+      user = fresh
+      locked = !!fresh.locked
+      // A link issued here that the directory no longer notes as outstanding
+      // was redeemed or replaced: it is of no use to anyone any more.
+      if (activation && markerEnabled && !fresh.pendingActivation) activation = null
+      onChanged?.()
+    } catch (err) {
+      error = err.message || t('Fehlgeschlagen.')
+    } finally {
+      refreshing = false
     }
   }
   const userAttrs = app.meta?.userAttrs || []
@@ -85,7 +113,19 @@
 
 <div class="modal-backdrop" onclick={onClose}>
   <div class="modal" onclick={(e) => e.stopPropagation()}>
-    <h2>{t('Benutzer: {uid}', { uid: user.uid })}</h2>
+    <div class="spread">
+      <h2>{t('Benutzer: {uid}', { uid: user.uid })}</h2>
+      <button onclick={refresh} disabled={refreshing}>{refreshing ? t('Lädt …') : t('Aktualisieren')}</button>
+    </div>
+
+    {#if activation}
+      <!-- First thing in the dialog and hard to miss: the link is what the
+           admin came for, and it is shown only now. -->
+      <div class="panel new-link" bind:this={linkBox}>
+        <h3>{t('Neuer Aktivierungslink')}</h3>
+        <ActivationLink uid={user.uid} {activation} />
+      </div>
+    {/if}
 
     <div class="panel">
       <table>
@@ -164,12 +204,6 @@
       {/if}
     </div>
 
-    {#if activation}
-      <h2 style="margin-top:1.2rem; font-size:1rem">{t('Aktivierungslink')}</h2>
-      <div class="panel">
-        <ActivationLink uid={user.uid} {activation} />
-      </div>
-    {/if}
     {#if error}<p class="error">{error}</p>{/if}
 
     <div class="modal-actions">
@@ -185,3 +219,12 @@
     </div>
   </div>
 </div>
+
+<style>
+  .new-link {
+    border: 2px solid var(--accent);
+    background: #eef6f1;
+    margin-bottom: 1rem;
+  }
+  .new-link h3 { margin: 0 0 0.6rem; font-size: 1.05rem; color: var(--accent); }
+</style>

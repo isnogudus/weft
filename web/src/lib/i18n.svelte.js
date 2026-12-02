@@ -150,6 +150,8 @@ const en = {
   // Activation links (admin side)
   'Zugang': 'Access',
   'Aktivierungslink': 'Activation link',
+  'Neuer Aktivierungslink': 'New activation link',
+  'Aktualisieren': 'Refresh',
   'Aktivierungslink erzeugen': 'Create activation link',
   'Neuen Link erzeugen': 'Create a new link',
   'Alle Benutzer sind aktiviert.': 'All users are activated.',
@@ -272,6 +274,10 @@ const en = {
   'Dieser Link ist abgelaufen.': 'This link has expired.',
   'Aktivierungslinks sind auf diesem Server nicht eingerichtet.': 'Activation links are not set up on this server.',
   'Bitte bei der Administration einen neuen Link anfordern.': 'Please ask your administrator for a new link.',
+  'Aktivierung derzeit nicht möglich': 'Activation not possible at the moment',
+  'Das Verzeichnis hat das Setzen Ihres Passworts abgelehnt.': 'The directory refused to set your password.',
+  'Ihr Link ist in Ordnung und bleibt gültig. Bitte geben Sie der Administration Bescheid: Dem Konto fehlt im Verzeichnis das Recht, das eigene Passwort zu setzen. Versuchen Sie es danach erneut.': 'Your link is fine and stays valid. Please tell your administrator: in the directory the account lacks the right to set its own password. Then try again.',
+  'Erneut versuchen': 'Try again',
 
   // Bulk import
   'Importieren': 'Import',
@@ -430,6 +436,7 @@ const serverDe = {
   'current password is incorrect': 'aktuelles Passwort ist falsch',
   'activation link is invalid or has already been used': 'Aktivierungslink ist ungültig oder wurde bereits verwendet',
   'activation link has expired': 'Aktivierungslink ist abgelaufen',
+  'the directory did not allow this account to set its password': 'Das Verzeichnis hat diesem Konto nicht erlaubt, sein Passwort zu setzen',
   'activation links are not enabled on this server': 'Aktivierungslinks sind auf diesem Server nicht eingerichtet',
   'the admin account cannot be renamed or locked': 'das Admin-Konto kann nicht umbenannt oder gesperrt werden',
   'the admin uid cannot be given to another user': 'die Admin-uid kann keinem anderen Benutzer gegeben werden',

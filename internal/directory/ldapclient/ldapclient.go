@@ -649,15 +649,20 @@ func (c *conn) setPasswordAndMarker(uid, hashedPassword string, rewrite func(dir
 	if !c.d.cfg.ActivationMarkerEnabled() {
 		return passwordOnly()
 	}
+	attr := c.d.cfg.ActivationMarkerAttr
 	cur, err := c.markers(dn)
 	if err != nil {
-		return passwordOnly()
+		if err := passwordOnly(); err != nil {
+			return err
+		}
+		applog.Warnf("activation marker on %q not updated: reading %s as %q failed (%v); "+
+			"users need read access to their own entry", dn, attr, c.dn, err)
+		return nil
 	}
 	values, write := rewrite(cur)
 	if !write {
 		return passwordOnly()
 	}
-	attr := c.d.cfg.ActivationMarkerAttr
 	m := ldap.NewModifyRequest(dn, nil)
 	m.Replace("userPassword", []string{hashedPassword})
 	m.Replace(attr, values)

@@ -129,6 +129,40 @@ olcAccess: {1}to *
   by * none
 ```
 
+That is the `cn=config` form. A server configured through `slapd.conf` takes
+the same rules as `access` directives in the section of the database, after
+its `database` and `suffix` lines; `olcAccess:` is not a `slapd.conf`
+directive and keeps slapd from starting. Continuation lines must start with
+white space:
+
+```
+access to attrs=userPassword
+    by self =w
+    by anonymous auth
+    by * none
+access to *
+    by self read
+    by users read
+    by * none
+```
+
+Check the file before restarting: `slaptest -u -f /path/to/slapd.conf`.
+
+The first rule whose `to` matches decides, so the `userPassword` rule has to
+come before any `to *`. If the directory already has rules, keep them and put
+only what is missing in front: the catch-all above denies anonymous reads,
+which other services of yours (a mail server looking up users before it
+binds, say) may rely on.
+
+A catch-all there must be, though. A database without any access rule lets
+everyone read everything; as soon as it has one, slapd ends the list with an
+implicit `access to * by * none`. The `userPassword` rule alone therefore
+makes every other attribute unreadable to everyone but the rootdn: users
+cannot see their own entry in weft, other services find nothing, and an
+activation sets the password but leaves the marker behind (logged). To keep
+what an unconfigured database allowed, end the list with
+`access to * by * read`.
+
 The rootdn bypasses ACLs and needs no rule. `{1}` grants authenticated users
 read (needed for the UI's own-profile and group views); tighten `by users read`
 to `by self read` if users must not see each other. Anonymous needs nothing
@@ -547,7 +581,10 @@ link         = https://<weft>/activate#uid=<uid>&token=<token>
 - **One-time.** Activation binds *as the user* with the derived value and
   replaces `userPassword` with the hash of the new password, over the
   `by self` write access weft requires anyway — no new ACL. After that the
-  derived value no longer binds, and neither does a second click.
+  derived value no longer binds, and neither does a second click. Where that
+  rule is missing, the directory accepts the link's bind and refuses the
+  write: the page then says that the directory did not let the account set
+  its password, the log names the rule, and the link stays good.
 - **The admin never knows the password.** It is generated on activation and
   shown to whoever opened the link.
 - **Expiry is tamper-proof.** The expiry is part of the token and therefore
@@ -644,12 +681,17 @@ olcAccess: {1}to attrs=businessCategory
   by * none
 ```
 
+In `slapd.conf` that is `access to attrs=businessCategory`, followed by the
+same `by` lines.
+
 Without the rule activation still works: weft sets the password alone, logs
 a warning naming the attribute, and the marker stays behind until the admin
-sets a password or issues a new link. The same happens — without a warning —
-if users can write the attribute but not read it. The rule lets a user put
-anything into that one attribute of their own entry, which is why it should
-be one nothing else relies on.
+sets a password or issues a new link. A user who cannot read their own entry
+at all leaves the marker behind too, with a warning of its own. One who can
+write the attribute but not read it still notes the activation; a password
+change of a pending account then leaves the marker without a warning. The
+rule lets a user put anything into that one attribute of their own entry,
+which is why it should be one nothing else relies on.
 
 The marker follows what goes through weft. A password set with another tool
 (`ldappasswd`, `ldapmodify`) kills the link but leaves the marker, so the

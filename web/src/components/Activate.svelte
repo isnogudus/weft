@@ -40,6 +40,7 @@
       else if (err.status === 410) error = t('Dieser Link ist abgelaufen.')
       else if (err.status === 429) error = t('Zu viele Versuche. Bitte später erneut.')
       else if (err.status === 404) error = t('Aktivierungslinks sind auf diesem Server nicht eingerichtet.')
+      else if (err.status === 403) error = t('Das Verzeichnis hat das Setzen Ihres Passworts abgelehnt.')
       else error = err.message || t('Fehlgeschlagen.')
     } finally {
       busy = false
@@ -92,6 +93,16 @@
         <p>{t('Bitte bei der Administration einen neuen Link anfordern.')}</p>
       {/if}
       <p style="margin-bottom:0"><a href="/">{t('Zur Anmeldung')}</a></p>
+    {:else if status === 403}
+      <!-- The link was accepted and the directory then refused the write: not
+           the link's fault and nothing the user can fix, but worth another try
+           once the administrator has. -->
+      <h2>{t('Aktivierung derzeit nicht möglich')}</h2>
+      <p class="alert" role="alert">{error}</p>
+      <p>{t('Ihr Link ist in Ordnung und bleibt gültig. Bitte geben Sie der Administration Bescheid: Dem Konto fehlt im Verzeichnis das Recht, das eigene Passwort zu setzen. Versuchen Sie es danach erneut.')}</p>
+      <button type="button" class="primary" style="width:100%" onclick={activate} disabled={busy}>
+        {busy ? t('Aktiviere …') : t('Erneut versuchen')}
+      </button>
     {:else}
       <h2>{t('Konto {uid} aktivieren', { uid })}</h2>
       {#if error}<p class="alert" role="alert">{error}</p>{/if}

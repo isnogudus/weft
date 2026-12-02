@@ -48,6 +48,17 @@ All notable changes to this project are documented here. The format is based on
   page used to keep its explanation and show the refusal as a small line
   below it. It now shows "activation not possible" with the reason in a box
   of its own, and what to do next.
+- **Activation against a directory without the `by self` rule for
+  `userPassword`** no longer answers "permission denied" above the unchanged
+  page. The page says that the directory refused to set the password and
+  that the link stays valid, and the log names the missing rule.
+- **A new activation link is the first thing in the user details.** It
+  used to appear below the groups, out of sight on a small screen. It now
+  sits at the top in a highlighted box, and the dialog scrolls there.
+- **"Refresh" in the user list and in the user details.** The list fetches
+  its rows and counts anew and keeps search, filter and page, which a reload
+  of the browser page would drop. In the details it shows whether a link has
+  been redeemed meanwhile.
 - The one-time CSV downloads have English file names:
   `weft-activation-links.csv` (was `weft-aktivierungslinks.csv`) and
   `weft-passwords.csv` (was `weft-passwoerter.csv`). The columns are

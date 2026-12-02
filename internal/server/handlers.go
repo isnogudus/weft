@@ -535,6 +535,10 @@ const activationInvalidMsg = "activation link is invalid or has already been use
 const activationExpiredMsg = "activation link has expired"
 const activationDisabledMsg = "activation links are not enabled on this server"
 
+// activationRefusedMsg answers a good link the directory would not let its
+// user redeem: the account may not write its own userPassword.
+const activationRefusedMsg = "the directory did not allow this account to set its password"
+
 // handleActivate redeems an activation link: it binds as the user with the
 // password derived from the token, sets a generated password and returns it --
 // the only time that password is shown. It is public on purpose and looks at
@@ -564,6 +568,15 @@ func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, service.ErrActivationExpired):
 		writeError(w, http.StatusGone, activationExpiredMsg)
+		return
+	case errors.Is(err, directory.ErrPermission):
+		// The link was good -- the bind as the user succeeded -- and then the
+		// directory refused that user the write to their own userPassword.
+		// Nothing changed, so the link still works once the rule is there.
+		applog.Warnf("activation: uid %q: the directory refused the account the write to its own userPassword; "+
+			"users need write access to their own userPassword (see README, \"Authorization model\"). "+
+			"The link was not used up", req.UID)
+		writeError(w, http.StatusForbidden, activationRefusedMsg)
 		return
 	default:
 		// The bind succeeded or never got that far; either way this is the

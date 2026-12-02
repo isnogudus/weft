@@ -42,6 +42,7 @@ type Fake struct {
 
 	marker        bool // activation markers are kept (activation_marker_attr set)
 	noSelfMarkers bool // users may not write their own marker (ACL rule missing)
+	noSelfPasswd  bool // users may not write their own userPassword (ACL rule missing)
 }
 
 // New returns an empty, unprovisioned Fake with the given admin password and
@@ -128,6 +129,15 @@ func (f *Fake) SetSelfMarkerWrite(allowed bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.noSelfMarkers = !allowed
+}
+
+// SetSelfPasswordWrite says whether a user may write their own userPassword --
+// the "by self" rule weft's self-service rests on. Without it (false) a user
+// can still bind, and every password change of their own is refused.
+func (f *Fake) SetSelfPasswordWrite(allowed bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.noSelfPasswd = !allowed
 }
 
 // SetUserPasswordValue stores a raw userPassword value for uid, as another
@@ -327,7 +337,7 @@ func (c *conn) DeleteUser(_ context.Context, uid string) error {
 func (c *conn) SetPassword(_ context.Context, uid, hashedPassword string) error {
 	c.f.mu.Lock()
 	defer c.f.mu.Unlock()
-	if !c.ownsOrAdmin(uid) {
+	if !c.ownsOrAdmin(uid) || (!c.admin && c.f.noSelfPasswd) {
 		return directory.ErrPermission
 	}
 	u, ok := c.f.users[uid]
@@ -349,7 +359,7 @@ func (c *conn) SetPassword(_ context.Context, uid, hashedPassword string) error 
 func (c *conn) CompleteActivation(_ context.Context, uid, hashedPassword string, at time.Time) error {
 	c.f.mu.Lock()
 	defer c.f.mu.Unlock()
-	if !c.ownsOrAdmin(uid) {
+	if !c.ownsOrAdmin(uid) || (!c.admin && c.f.noSelfPasswd) {
 		return directory.ErrPermission
 	}
 	u, ok := c.f.users[uid]
