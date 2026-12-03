@@ -6,6 +6,21 @@ import "time"
 // schema detail; the directory implementation maps them to ldapd objectClasses
 // and attributes. See README for the concrete attribute mapping.
 
+// UserQuery names the users FindUsers looks for: every user that matches at
+// least one of its keys. Values are compared the way the directory compares
+// them, without regard to case. Empty strings are ignored.
+type UserQuery struct {
+	UIDs        []string // the uid is exactly this
+	UIDPrefixes []string // the uid starts with this
+	Mails       []string // the primary address or an alias is this
+	UIDNumbers  []int    // the POSIX uidNumber is this
+}
+
+// Keys returns the number of keys in the query.
+func (q UserQuery) Keys() int {
+	return len(q.UIDs) + len(q.UIDPrefixes) + len(q.Mails) + len(q.UIDNumbers)
+}
+
 // User is a directory user. The base profile is inetOrgPerson; the optional
 // POSIX and Mail profiles can be switched on per user.
 type User struct {
@@ -32,6 +47,18 @@ type User struct {
 	// It is read back from the entry; CreateUser writes it, UpdateUser leaves
 	// the marker alone whatever this field says.
 	ActivationExpires time.Time
+	// ActivatedAt is when the user redeemed an activation link, as noted in
+	// the entry by that request and signed by weft (see ActivatedMarker).
+	// Zero if there is no note that verifies -- the account never had a link,
+	// got its password from the admin, marking is not configured, or the note
+	// was removed or tampered with. Read back only; a new link clears it.
+	ActivatedAt time.Time
+
+	// Locked is set when the entry's password is locked (see LockPassword):
+	// the account exists and keeps its password, but cannot bind. It is read
+	// back from the entry, on the admin's connection only; CreateUser and
+	// UpdateUser ignore it, SetLocked changes it.
+	Locked bool
 }
 
 // HasPOSIX reports whether the user carries a POSIX profile.

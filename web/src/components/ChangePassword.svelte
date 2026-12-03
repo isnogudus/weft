@@ -39,7 +39,7 @@
     <label><span>{t('Neues Passwort bestätigen')}</span><input type="password" bind:value={confirm} /></label>
     {#if error}<p class="error">{error}</p>{/if}
     {#if ok}<p class="ok">{t('Passwort geändert.')}</p>{/if}
-    <div class="row" style="justify-content:flex-end">
+    <div class="modal-actions">
       <button type="button" onclick={onClose}>{t('Abbrechen')}</button>
       <button class="primary" type="submit" disabled={busy || !oldPassword || !newPassword}>{t('Ändern')}</button>
     </div>

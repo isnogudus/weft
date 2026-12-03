@@ -18,6 +18,41 @@ const (
 	importMaxBodyBytes = 2 << 20 // 2 MiB
 )
 
+// maxLookupKeys caps the keys of one POST /users/lookup. The client splits a
+// larger question into several requests.
+const maxLookupKeys = 2000
+
+// handleLookupUsers answers which users already hold one of the posted uids,
+// uid prefixes, mail addresses or uidNumbers. The import wizard asks it before
+// the review: what it needs to know is whether its rows collide with anything,
+// and for that the directory is searched for exactly these values instead of
+// being read as a whole. The answer is advisory -- the import itself decides
+// row by row.
+func (s *Server) handleLookupUsers(w http.ResponseWriter, r *http.Request) {
+	var req lookupUsersReq
+	if err := readJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+	q := directory.UserQuery{UIDs: req.UIDs, UIDPrefixes: req.UIDPrefixes, Mails: req.Mails, UIDNumbers: req.UIDNumbers}
+	if q.Keys() > maxLookupKeys {
+		writeError(w, http.StatusBadRequest, "too many lookup keys per request (max. 2000)")
+		return
+	}
+	if q.Keys() == 0 {
+		writeJSON(w, http.StatusOK, lookupUsersDTO{Users: []userDTO{}})
+		return
+	}
+	s.withConn(w, r, func(c directory.Conn) {
+		us, err := c.FindUsers(r.Context(), q)
+		if err != nil {
+			writeDirError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, lookupUsersDTO{Users: toUserDTOs(us)})
+	})
+}
+
 // handleImportUsers creates the posted rows one by one, reusing the exact
 // single-create pipeline per row (validation, bcrypt, id allocation under
 // allocMu), including what a row without a password gets instead. LDAP has no transactions: rows are independent, nothing is rolled

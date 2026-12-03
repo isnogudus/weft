@@ -29,12 +29,13 @@ type healthDTO struct {
 }
 
 // setupStatusDTO is the pre-login answer: reachability plus the admin identity
-// shown on the login screen. It says nothing about the directory's contents --
-// weft performs no unauthenticated reads.
+// and weft's version, both shown on the login screen. It says nothing about
+// the directory's contents -- weft performs no unauthenticated reads.
 type setupStatusDTO struct {
 	Reachable bool   `json:"reachable"`
 	AdminUID  string `json:"adminUid"`
 	AdminDN   string `json:"adminDn"`
+	Version   string `json:"version,omitempty"`
 }
 
 type posixDTO struct {
@@ -62,6 +63,12 @@ type userDTO struct {
 	// PendingActivation is set while the directory marks an activation link
 	// as outstanding for the user (config: activation_marker_attr).
 	PendingActivation *pendingActivationDTO `json:"pendingActivation,omitempty"`
+	// ActivatedAt is when the user redeemed an activation link, as the
+	// directory notes it (config: activation_marker_attr).
+	ActivatedAt *time.Time `json:"activatedAt,omitempty"`
+	// Locked is set for an account whose password is locked: it cannot log in
+	// anywhere until it is unlocked or given a new password or link.
+	Locked bool `json:"locked,omitempty"`
 }
 
 // pendingActivationDTO describes an activation link that has not been
@@ -146,6 +153,11 @@ func toUserDTO(u *directory.User) userDTO {
 		d.Mail = &mailDTO{Mail: u.Mail.Mail, Aliases: u.Mail.Aliases}
 	}
 	d.Extra = u.Extra
+	d.Locked = u.Locked
+	if !u.ActivatedAt.IsZero() {
+		at := u.ActivatedAt.UTC()
+		d.ActivatedAt = &at
+	}
 	if !u.ActivationExpires.IsZero() {
 		d.PendingActivation = &pendingActivationDTO{
 			Expires: u.ActivationExpires.UTC(),
@@ -172,6 +184,18 @@ type userListDTO struct {
 	Total    int       `json:"total"`
 	Page     int       `json:"page"`
 	PageSize int       `json:"pageSize"`
+	// Counts says how many of the users matching the search term are in a
+	// state worth pointing out, independent of the status filter the page was
+	// narrowed by.
+	Counts userCountsDTO `json:"counts"`
+}
+
+// userCountsDTO counts users by state. Pending includes Expired; both stay
+// zero without activation_marker_attr.
+type userCountsDTO struct {
+	Pending int `json:"pending"`
+	Expired int `json:"expired"`
+	Locked  int `json:"locked"`
 }
 
 func toGroupDTO(g *directory.Group) groupDTO {
@@ -267,6 +291,21 @@ type updateUserReq struct {
 type importRowReq struct {
 	Row int `json:"row"`
 	createUserReq
+}
+
+// lookupUsersReq asks which users already hold one of these names, addresses
+// or numbers (POST /users/lookup): the import wizard's question, answered
+// without handing out the whole directory.
+type lookupUsersReq struct {
+	UIDs        []string `json:"uids"`
+	UIDPrefixes []string `json:"uidPrefixes"`
+	Mails       []string `json:"mails"`
+	UIDNumbers  []int    `json:"uidNumbers"`
+}
+
+// lookupUsersDTO lists every user matching at least one key of the request.
+type lookupUsersDTO struct {
+	Users []userDTO `json:"users"`
 }
 
 type importReq struct {

@@ -334,6 +334,28 @@ func TestAdminLoginDisabled(t *testing.T) {
 	}
 }
 
+// The login screen shows which release is running, so the version is part of
+// the pre-login answer -- and absent where none was set.
+func TestSetupStatusCarriesTheVersion(t *testing.T) {
+	cfg := config.Default()
+	f := fake.New("rootpw", idalloc.Range{Min: 10000, Max: 10999}, idalloc.Range{Min: 20000, Max: 20999})
+	srv := New(cfg, f, nil)
+	srv.SetVersion("v1.2.3-rc4")
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(func() { ts.Close(); srv.Close() })
+
+	_, b := newClient(t, ts.URL).do(http.MethodGet, "/api/setup/status", nil)
+	var st setupStatusDTO
+	if err := json.Unmarshal(b, &st); err != nil || st.Version != "v1.2.3-rc4" {
+		t.Fatalf("setup status: %s (%v)", b, err)
+	}
+
+	_, b = newClient(t, testServer(t).URL).do(http.MethodGet, "/api/setup/status", nil)
+	if bytes.Contains(b, []byte("version")) {
+		t.Fatalf("version reported although none was set: %s", b)
+	}
+}
+
 // TestSetupRunsInsideAdminSession pins the property that motivated the design:
 // nothing about the directory's contents is exposed before login, and the
 // bootstrap is not an unauthenticated rootpw oracle.
@@ -469,6 +491,27 @@ func TestListUsersPagination(t *testing.T) {
 	_ = json.Unmarshal(b, &clamped)
 	if clamped.PageSize != maxUserPageSize {
 		t.Fatalf("pageSize not clamped: %+v", clamped)
+	}
+
+	// all=1 is for clients that need every user: one answer, whatever page
+	// parameters come along, and still narrowed by the search term.
+	_, b = admin.do(http.MethodGet, "/api/users?all=1&pageSize=5&page=3", nil)
+	var whole userListDTO
+	_ = json.Unmarshal(b, &whole)
+	if len(whole.Users) != 23 || whole.Total != 23 || whole.Page != 1 || whole.PageSize != 23 {
+		t.Fatalf("all=1: %d users, %+v", len(whole.Users), whole)
+	}
+	_, b = admin.do(http.MethodGet, "/api/users?all=1&q=alice1", nil)
+	var some userListDTO
+	_ = json.Unmarshal(b, &some)
+	if len(some.Users) != 10 || some.Total != 10 {
+		t.Fatalf("all=1 with a search term: %d users, total %d", len(some.Users), some.Total)
+	}
+	_, b = admin.do(http.MethodGet, "/api/users?all=1&q=nobody", nil)
+	var none userListDTO
+	_ = json.Unmarshal(b, &none)
+	if len(none.Users) != 0 || none.Total != 0 {
+		t.Fatalf("all=1 without a match: %+v", none)
 	}
 }
 

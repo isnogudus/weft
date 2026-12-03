@@ -14,8 +14,8 @@
 // Everything else -- filters, objectClasses, {CRYPT} passwords, error mapping,
 // id allocation -- is plain LDAP and identical for both. userPassword is
 // written pre-hashed as "{CRYPT}$2b$..."; the server verifies it on bind. weft
-// reads it back only to copy it verbatim in an ldapd rename (see
-// directory.Conn).
+// reads it back only as the admin, to copy it verbatim in an ldapd rename and
+// for the account lock (see directory.Conn).
 //
 // Authorization is delegated to the server: each Conn is bound as the
 // logged-in identity (admin = rootdn, otherwise the user's own DN). The
@@ -32,6 +32,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,6 +58,9 @@ type Directory struct {
 	cfg     config.Config
 	tlsCfg  *tls.Config              // built once at New(); nil for ldapi/plain
 	dialRaw func() (net.Conn, error) // opens a raw (un-TLS'd) connection
+	// markerKey signs and verifies the note of a redeemed activation link;
+	// zero without activation_secret.
+	markerKey directory.MarkerKey
 }
 
 // New returns a Directory for the given configuration. dialRaw opens a raw,
@@ -68,7 +72,7 @@ type Directory struct {
 // the system trust store now -- so that no certificate file is read after the
 // process is sandboxed (chroot/unveil) at startup.
 func New(cfg config.Config, dialRaw func() (net.Conn, error)) (*Directory, error) {
-	d := &Directory{cfg: cfg, dialRaw: dialRaw}
+	d := &Directory{cfg: cfg, dialRaw: dialRaw, markerKey: directory.NewMarkerKey(cfg.ActivationSecret)}
 	if !cfg.IsLDAPI() && cfg.TLSMode != config.TLSPlain {
 		t, err := buildTLSConfig(cfg)
 		if err != nil {
@@ -336,6 +340,12 @@ func (c *conn) userSearchAttrs() []string {
 	if c.d.cfg.ActivationMarkerEnabled() {
 		a = append(a, c.d.cfg.ActivationMarkerAttr)
 	}
+	// Whether an account is locked shows in userPassword alone. Only the admin
+	// is asked for it: users need no read access to their own hash, and a
+	// locked user cannot bind to look anyway.
+	if c.admin {
+		a = append(a, "userPassword")
+	}
 	return a
 }
 
@@ -364,6 +374,77 @@ func (c *conn) ListUsers(_ context.Context, term string) ([]directory.User, erro
 	return out, nil
 }
 
+// findTermsPerSearch bounds the filter of one search in FindUsers; a query
+// with more keys becomes several searches on the same connection.
+//
+// Fewer searches are better: a server without an index on the attributes
+// walks through every user once per search, so four searches of 50 terms cost
+// more than one of 200 (190 ms against 120 ms with 11000 users in slapd). With
+// OpenLDAP the limit is therefore generous -- slapd took 2000 terms in one
+// filter without complaint. For ldapd it stays small: how large a request it
+// accepts has not been verified.
+func (c *conn) findTermsPerSearch() int {
+	if c.d.cfg.Directory == config.DirectoryOpenLDAP {
+		return 500
+	}
+	return 50
+}
+
+// findFilters returns the search filters that together match the users of q.
+func (c *conn) findFilters(q directory.UserQuery) []string {
+	var terms []string
+	add := func(attr, value, suffix string) {
+		if value != "" {
+			terms = append(terms, "("+attr+"="+ldap.EscapeFilter(value)+suffix+")")
+		}
+	}
+	for _, v := range q.UIDs {
+		add(c.d.cfg.UserIDAttr, v, "")
+	}
+	for _, v := range q.UIDPrefixes {
+		add(c.d.cfg.UserIDAttr, v, "*")
+	}
+	for _, v := range q.Mails {
+		add(c.d.cfg.MailAttr, v, "")
+		if c.d.cfg.MailAliasAttr != "" {
+			add(c.d.cfg.MailAliasAttr, v, "")
+		}
+	}
+	for _, n := range q.UIDNumbers {
+		add("uidNumber", strconv.Itoa(n), "")
+	}
+	var filters []string
+	for len(terms) > 0 {
+		n := min(len(terms), c.findTermsPerSearch())
+		filters = append(filters, "(&(objectClass=inetOrgPerson)(|"+strings.Join(terms[:n], "")+"))")
+		terms = terms[n:]
+	}
+	return filters
+}
+
+func (c *conn) FindUsers(_ context.Context, q directory.UserQuery) ([]directory.User, error) {
+	out := []directory.User{}
+	seen := map[string]bool{}
+	for _, filter := range c.findFilters(q) {
+		req := ldap.NewSearchRequest(
+			c.d.cfg.PeopleDN(), ldap.ScopeSingleLevel, ldap.NeverDerefAliases, 0, 0, false,
+			filter, c.userSearchAttrs(), nil)
+		res, err := c.search(req)
+		if err != nil {
+			return nil, mapErr(err)
+		}
+		for _, e := range res.Entries {
+			// A user matching keys of two searches is reported once.
+			if dn := strings.ToLower(e.DN); !seen[dn] {
+				seen[dn] = true
+				out = append(out, *c.parseUser(e))
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UID < out[j].UID })
+	return out, nil
+}
+
 func (c *conn) GetUser(_ context.Context, uid string) (*directory.User, error) {
 	req := ldap.NewSearchRequest(
 		c.d.cfg.UserDN(uid), ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 0, false,
@@ -378,24 +459,27 @@ func (c *conn) GetUser(_ context.Context, uid string) (*directory.User, error) {
 	return c.parseUser(res.Entries[0]), nil
 }
 
+// parseUser maps an entry to a User. Attribute names are matched without
+// regard to case, as LDAP defines them: a server answers with its schema's
+// spelling ("businessCategory"), which need not be the one in weft's config.
 func (c *conn) parseUser(e *ldap.Entry) *directory.User {
 	// When UserIDAttr is "cn", this and the CN field below read the SAME LDAP
 	// attribute -- they naturally end up equal, which is correct: the RDN
 	// value must be one of the entry's own cn values (see UpdateUser/CreateUser).
 	u := &directory.User{
-		UID:         e.GetAttributeValue(c.d.cfg.UserIDAttr),
-		CN:          e.GetAttributeValue("cn"),
-		SN:          e.GetAttributeValue("sn"),
-		GivenName:   e.GetAttributeValue("givenName"),
-		DisplayName: e.GetAttributeValue("displayName"),
+		UID:         e.GetEqualFoldAttributeValue(c.d.cfg.UserIDAttr),
+		CN:          e.GetEqualFoldAttributeValue("cn"),
+		SN:          e.GetEqualFoldAttributeValue("sn"),
+		GivenName:   e.GetEqualFoldAttributeValue("givenName"),
+		DisplayName: e.GetEqualFoldAttributeValue("displayName"),
 	}
-	if hasValue(e.GetAttributeValues("objectClass"), posixClass) {
+	if hasValue(e.GetEqualFoldAttributeValues("objectClass"), posixClass) {
 		u.POSIX = &directory.POSIXProfile{
-			UIDNumber:     atoi(e.GetAttributeValue("uidNumber")),
-			GIDNumber:     atoi(e.GetAttributeValue("gidNumber")),
-			HomeDirectory: e.GetAttributeValue("homeDirectory"),
-			LoginShell:    e.GetAttributeValue("loginShell"),
-			Gecos:         e.GetAttributeValue("gecos"),
+			UIDNumber:     atoi(e.GetEqualFoldAttributeValue("uidNumber")),
+			GIDNumber:     atoi(e.GetEqualFoldAttributeValue("gidNumber")),
+			HomeDirectory: e.GetEqualFoldAttributeValue("homeDirectory"),
+			LoginShell:    e.GetEqualFoldAttributeValue("loginShell"),
+			Gecos:         e.GetEqualFoldAttributeValue("gecos"),
 		}
 	}
 	if m := c.parseMail(e); m != nil {
@@ -404,7 +488,7 @@ func (c *conn) parseUser(e *ldap.Entry) *directory.User {
 	if len(c.d.cfg.UserAttrs) > 0 {
 		extra := make(map[string]string)
 		for _, ua := range c.d.cfg.UserAttrs {
-			if v := e.GetAttributeValue(ua.Attr); v != "" {
+			if v := e.GetEqualFoldAttributeValue(ua.Attr); v != "" {
 				extra[ua.Attr] = v
 			}
 		}
@@ -413,21 +497,23 @@ func (c *conn) parseUser(e *ldap.Entry) *directory.User {
 		}
 	}
 	if c.d.cfg.ActivationMarkerEnabled() {
-		u.ActivationExpires, _, _ = directory.SplitActivationMarker(
-			e.GetAttributeValues(c.d.cfg.ActivationMarkerAttr))
+		m := directory.ParseMarkers(e.GetEqualFoldAttributeValues(c.d.cfg.ActivationMarkerAttr))
+		// An activation time counts only with a signature for this uid.
+		u.ActivationExpires, u.ActivatedAt = m.Expires, m.Activated(u.UID, c.d.markerKey)
 	}
+	u.Locked = directory.PasswordLocked(e.GetEqualFoldAttributeValues("userPassword"))
 	return u
 }
 
 func (c *conn) parseMail(e *ldap.Entry) *directory.MailProfile {
-	primary := e.GetAttributeValues(c.d.cfg.MailAttr)
+	primary := e.GetEqualFoldAttributeValues(c.d.cfg.MailAttr)
 	if c.d.cfg.MailAliasAttr == "" {
 		if len(primary) == 0 {
 			return nil
 		}
 		return &directory.MailProfile{Mail: primary[0], Aliases: primary[1:]}
 	}
-	aliases := e.GetAttributeValues(c.d.cfg.MailAliasAttr)
+	aliases := e.GetEqualFoldAttributeValues(c.d.cfg.MailAliasAttr)
 	if len(primary) == 0 && len(aliases) == 0 {
 		return nil
 	}
@@ -570,7 +656,7 @@ func (c *conn) missingExtraClasses(uid string) ([]string, error) {
 	if len(res.Entries) == 0 {
 		return nil, directory.ErrNotFound
 	}
-	have := res.Entries[0].GetAttributeValues("objectClass")
+	have := res.Entries[0].GetEqualFoldAttributeValues("objectClass")
 	var missing []string
 	for _, oc := range c.d.cfg.UserExtraClasses {
 		if !hasValue(have, oc) {
@@ -599,6 +685,32 @@ func (c *conn) modifyMail(m *ldap.ModifyRequest, mail *directory.MailProfile) {
 }
 
 func (c *conn) SetPassword(_ context.Context, uid, hashedPassword string) error {
+	// A password ends a pending activation. The marker goes in the same
+	// modify, so the entry never says "pending" while holding a real password.
+	return c.setPasswordAndMarker(uid, hashedPassword, func(m directory.Markers) ([]string, bool) {
+		return m.WithoutPending(uid, c.d.markerKey), m.Pending
+	})
+}
+
+func (c *conn) CompleteActivation(_ context.Context, uid, hashedPassword string, at time.Time) error {
+	// Noted whether or not the entry said "pending": a link issued before
+	// marking was configured is redeemed just the same.
+	return c.setPasswordAndMarker(uid, hashedPassword, func(m directory.Markers) ([]string, bool) {
+		return m.WithActivated(at, uid, c.d.markerKey), true
+	})
+}
+
+// setPasswordAndMarker replaces userPassword and, in the same modify, rewrites
+// the marker attribute to what rewrite returns for its current values (write
+// reports whether there is anything to change).
+//
+// The password always wins over the marker. Not being able to look at the
+// marker is no reason to refuse the password: an entry that is missing fails
+// the modify just the same. And where the directory lets this identity write
+// userPassword but not the marker attribute -- the "by self" rule for it is
+// missing -- the password is set alone and the stale marker is left to the
+// admin, who is told here what to fix.
+func (c *conn) setPasswordAndMarker(uid, hashedPassword string, rewrite func(directory.Markers) (values []string, write bool)) error {
 	dn := c.d.cfg.UserDN(uid)
 	passwordOnly := func() error {
 		m := ldap.NewModifyRequest(dn, nil)
@@ -608,30 +720,31 @@ func (c *conn) SetPassword(_ context.Context, uid, hashedPassword string) error 
 	if !c.d.cfg.ActivationMarkerEnabled() {
 		return passwordOnly()
 	}
-	// A password ends a pending activation. The marker goes in the same
-	// modify, so the entry never says "pending" while holding a real password.
-	// Not being able to look for the marker is no reason to refuse the
-	// password: an entry that is missing fails the modify just the same.
-	others, marked, err := c.markerValues(dn)
-	if err != nil || !marked {
+	attr := c.d.cfg.ActivationMarkerAttr
+	cur, err := c.markers(dn)
+	if err != nil {
+		if err := passwordOnly(); err != nil {
+			return err
+		}
+		applog.Warnf("activation marker on %q not updated: reading %s as %q failed (%v); "+
+			"users need read access to their own entry", dn, attr, c.dn, err)
+		return nil
+	}
+	values, write := rewrite(cur)
+	if !write {
 		return passwordOnly()
 	}
-	attr := c.d.cfg.ActivationMarkerAttr
 	m := ldap.NewModifyRequest(dn, nil)
 	m.Replace("userPassword", []string{hashedPassword})
-	m.Replace(attr, others)
+	m.Replace(attr, values)
 	err = mapErr(c.modify(m))
 	if !errors.Is(err, directory.ErrPermission) {
 		return err
 	}
-	// The directory lets this identity write userPassword but not the marker
-	// attribute -- the "by self" rule for it is missing. The password matters
-	// more than the display: set it alone and leave the stale marker to the
-	// admin, who is told here what to fix.
 	if err := passwordOnly(); err != nil {
 		return err
 	}
-	applog.Warnf("activation marker on %q not removed: no write access to %s as %q; "+
+	applog.Warnf("activation marker on %q not updated: no write access to %s as %q; "+
 		"grant users write access to their own %s (see README, \"Pending activations\")",
 		dn, attr, c.dn, attr)
 	return nil
@@ -642,32 +755,88 @@ func (c *conn) SetActivation(_ context.Context, uid, hashedPassword string, expi
 	m := ldap.NewModifyRequest(dn, nil)
 	m.Replace("userPassword", []string{hashedPassword})
 	if c.d.cfg.ActivationMarkerEnabled() {
-		others, _, err := c.markerValues(dn)
+		cur, err := c.markers(dn)
 		if err != nil {
 			return err
 		}
-		m.Replace(c.d.cfg.ActivationMarkerAttr,
-			append(others, directory.ActivationMarker(expires)))
+		m.Replace(c.d.cfg.ActivationMarkerAttr, cur.WithPending(expires))
 	}
 	return mapErr(c.modify(m))
 }
 
-// markerValues reads the marker attribute of dn and returns the values that
-// are not weft's (to be kept by whoever rewrites the attribute) and whether
-// one of weft's is among them.
-func (c *conn) markerValues(dn string) (others []string, marked bool, err error) {
+// resignMarker follows a ModifyDN from oldUID to newUID: the note of an
+// activation is signed for the uid and has to be signed for the new one, or
+// the activation time is no longer shown. The rename itself is done by then,
+// so a failure here is logged and not returned.
+func (c *conn) resignMarker(oldUID, newUID string) {
+	if !c.d.cfg.ActivationMarkerEnabled() {
+		return
+	}
+	dn := c.d.cfg.UserDN(newUID)
+	cur, err := c.markers(dn)
+	if err == nil {
+		values, changed := cur.Renamed(oldUID, newUID, c.d.markerKey)
+		if !changed {
+			return
+		}
+		m := ldap.NewModifyRequest(dn, nil)
+		m.Replace(c.d.cfg.ActivationMarkerAttr, values)
+		err = mapErr(c.modify(m))
+	}
+	if err != nil {
+		applog.Warnf("activation marker on %q not signed for the new uid (renamed from %q): %v; "+
+			"the activation time of this account is no longer shown", dn, oldUID, err)
+	}
+}
+
+// markers reads the marker attribute of dn.
+func (c *conn) markers(dn string) (directory.Markers, error) {
 	attr := c.d.cfg.ActivationMarkerAttr
 	req := ldap.NewSearchRequest(dn, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 0, false,
 		"(objectClass=*)", []string{attr}, nil)
 	res, err := c.search(req)
 	if err != nil {
-		return nil, false, mapErr(err)
+		return directory.Markers{}, mapErr(err)
 	}
 	if len(res.Entries) == 0 {
-		return nil, false, directory.ErrNotFound
+		return directory.Markers{}, directory.ErrNotFound
 	}
-	_, others, marked = directory.SplitActivationMarker(res.Entries[0].GetAttributeValues(attr))
-	return others, marked, nil
+	return directory.ParseMarkers(res.Entries[0].GetEqualFoldAttributeValues(attr)), nil
+}
+
+// SetLocked rewrites userPassword in place. The read needs the admin's
+// connection: users have write access to their own userPassword only, and a
+// search then returns no value.
+func (c *conn) SetLocked(_ context.Context, uid string, locked bool) error {
+	dn := c.d.cfg.UserDN(uid)
+	req := ldap.NewSearchRequest(dn, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 0, false,
+		"(objectClass=inetOrgPerson)", []string{"userPassword"}, nil)
+	res, err := c.search(req)
+	if err != nil {
+		return mapErr(err)
+	}
+	if len(res.Entries) == 0 {
+		return directory.ErrNotFound
+	}
+	cur := res.Entries[0].GetEqualFoldAttributeValues("userPassword")
+	var next []string
+	if locked {
+		schemes := directory.LdapdLockSchemes
+		if c.d.cfg.Directory == config.DirectoryOpenLDAP {
+			schemes = directory.OpenLDAPLockSchemes
+		}
+		if next, err = directory.LockPassword(cur, schemes); err != nil {
+			return err
+		}
+	} else {
+		next = directory.UnlockPassword(cur)
+	}
+	if slices.Equal(cur, next) {
+		return nil // already in that state
+	}
+	m := ldap.NewModifyRequest(dn, nil)
+	m.Replace("userPassword", next)
+	return mapErr(c.modify(m))
 }
 
 func (c *conn) SetAdminPassword(_ context.Context, hashedPassword string) error {
@@ -697,6 +866,7 @@ func (c *conn) renameModifyDN(ctx context.Context, oldUID, newUID string) error 
 	if err := mapErr(c.modifyDN(req)); err != nil {
 		return err
 	}
+	c.resignMarker(oldUID, newUID)
 	groups, err := c.groupsWithMember(oldUID)
 	if err != nil {
 		return err
@@ -712,7 +882,7 @@ func (c *conn) renameCopyDelete(ctx context.Context, oldUID, newUID string) erro
 	// ldapd has no ModifyDN -> add-new, fixup memberUid, delete-old.
 	src := ldap.NewSearchRequest(
 		c.d.cfg.UserDN(oldUID), ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 0, false,
-		"(objectClass=inetOrgPerson)", append(c.userSearchAttrs(), "userPassword"), nil)
+		"(objectClass=inetOrgPerson)", withAttr(c.userSearchAttrs(), "userPassword"), nil)
 	res, err := c.search(src)
 	if err != nil {
 		return mapErr(err)
@@ -727,6 +897,12 @@ func (c *conn) renameCopyDelete(ctx context.Context, oldUID, newUID string) erro
 		vals := a.Values
 		if strings.EqualFold(a.Name, c.d.cfg.UserIDAttr) {
 			vals = []string{newUID}
+		}
+		if c.d.cfg.ActivationMarkerEnabled() && strings.EqualFold(a.Name, c.d.cfg.ActivationMarkerAttr) {
+			// The note of an activation is signed for the uid.
+			if resigned, ok := directory.ParseMarkers(vals).Renamed(oldUID, newUID, c.d.markerKey); ok {
+				vals = resigned
+			}
 		}
 		add.Attribute(a.Name, vals)
 	}
@@ -814,9 +990,9 @@ func (c *conn) GetGroup(_ context.Context, cn string) (*directory.Group, error) 
 
 func parseGroup(e *ldap.Entry) *directory.Group {
 	return &directory.Group{
-		CN:        e.GetAttributeValue("cn"),
-		GIDNumber: atoi(e.GetAttributeValue("gidNumber")),
-		MemberUID: e.GetAttributeValues("memberUid"),
+		CN:        e.GetEqualFoldAttributeValue("cn"),
+		GIDNumber: atoi(e.GetEqualFoldAttributeValue("gidNumber")),
+		MemberUID: e.GetEqualFoldAttributeValues("memberUid"),
 	}
 }
 
@@ -891,7 +1067,7 @@ func (c *conn) groupsWithMember(uid string) ([]string, error) {
 	}
 	var cns []string
 	for _, e := range res.Entries {
-		cns = append(cns, e.GetAttributeValue("cn"))
+		cns = append(cns, e.GetEqualFoldAttributeValue("cn"))
 	}
 	return cns, nil
 }
@@ -942,7 +1118,7 @@ func (c *conn) collectNumbers(base, filter, attr string) ([]int, error) {
 	}
 	var nums []int
 	for _, e := range res.Entries {
-		if v := e.GetAttributeValue(attr); v != "" {
+		if v := e.GetEqualFoldAttributeValue(attr); v != "" {
 			nums = append(nums, atoi(v))
 		}
 	}
@@ -961,6 +1137,14 @@ func allocOrErr(r idalloc.Range, used []int) (int, error) {
 
 func atoi(s string) int { n, _ := strconv.Atoi(strings.TrimSpace(s)); return n }
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// withAttr returns attrs with attr appended, unless it is in there already.
+func withAttr(attrs []string, attr string) []string {
+	if hasValue(attrs, attr) {
+		return attrs
+	}
+	return append(attrs, attr)
+}
 
 func hasValue(vals []string, want string) bool {
 	for _, v := range vals {

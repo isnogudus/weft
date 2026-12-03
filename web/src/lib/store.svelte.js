@@ -8,4 +8,5 @@ export const app = $state({
   meta: null,        // server defaults for forms
   adminUid: 'admin',
   adminDn: '',       // resolved admin bind DN (must equal ldapd rootdn)
+  version: '',       // weft's version, shown on the login screen
 })

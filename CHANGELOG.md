@@ -4,6 +4,123 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-12-02
+
+Upgrading from 0.7.0: no configuration change is required. Three things are
+worth a look:
+
+- `activation_marker_attr` now also holds when a link was redeemed
+  (`weft-activated:<time>:<mac>`), under the same `by self` rule as before.
+  Accounts activated earlier carry no such note.
+- With OpenLDAP, index `uid`, the mail attribute and `uidNumber` (README,
+  "OpenLDAP"): the import wizard now asks the directory for exactly the
+  values of its rows, and without an index every such question walks through
+  all users.
+- The one-time CSV downloads have new file names, and the login page shows
+  weft's version to anyone who can reach it.
+
+### Added
+- **Account lock.** "Lock" in the user details switches an account off
+  without deleting it: weft puts a `!` between the scheme and the hash of
+  `userPassword` (`{CRYPT}!$2b$...`), so the server finds no password that
+  matches. "Unlock" removes it, and the password from before the lock works
+  again. A new password or a new activation link also ends a lock. The user
+  list marks locked accounts, counts them and can show only them. A lock
+  stops binds, not sessions an application already opened, and not logins
+  that bypass the directory's password (SSH keys, Kerberos); see "Locking
+  accounts" in the README. No configuration and no new ACL is needed. The
+  admin's user list now asks the server for `userPassword` to tell locked
+  accounts apart; the value never leaves weft.
+  - API: `POST /api/users/{uid}/lock` and `/unlock`, `locked: true` on
+    users, `GET /api/users?locked=1`.
+- **Expired activation links in one go.** With `activation_marker_attr`, an
+  "Expired links (n)" button above the user list opens every account whose
+  link ran out unredeemed. The selected ones get new links, offered once as
+  a CSV download, or are deleted. Locked accounts are listed but left alone.
+  - API: `GET /api/users?pending=expired`, and every user list answer
+    carries `counts: { pending, expired, locked }` for the current search.
+- **When an account was activated.** With `activation_marker_attr`, redeeming
+  a link turns the marker into `weft-activated:<time>:<mac>`, and the user
+  details say "activated on ...". The note stays through later password
+  changes; a new link replaces it. It needs nothing beyond the `by self` rule
+  the marker needs anyway. Accounts activated before this version carry no
+  note.
+  - The note is signed with a key derived from `activation_secret`, and a
+    time is shown only if the signature fits the uid: a user can remove the
+    note but not make one up. Changing `activation_secret` hides the times
+    recorded so far.
+  - API: `activatedAt` on users.
+
+### Changed
+- **Filter buttons above the user list.** "All", "Not activated (n)", "Link
+  expired (n)" and "Locked (n)" replace the checkboxes. Under the two
+  activation filters the list has a column saying until when each link is
+  good.
+- **A refused activation link says so and nothing else.** The activation
+  page used to keep its explanation and show the refusal as a small line
+  below it. It now shows "activation not possible" with the reason in a box
+  of its own, and what to do next.
+- **Activation against a directory without the `by self` rule for
+  `userPassword`** no longer answers "permission denied" above the unchanged
+  page. The page says that the directory refused to set the password and
+  that the link stays valid, and the log names the missing rule.
+- **A new activation link is the first thing in the user details.** It
+  used to appear below the groups, out of sight on a small screen. It now
+  sits at the top in a highlighted box, and the dialog scrolls there.
+- **The login page shows weft's version**, e.g. "weft v0.8.0". It comes with
+  the pre-login status and is therefore visible to anyone who can reach the
+  login page.
+  - API: `version` in `GET /api/setup/status`.
+- **"Refresh" in the user list and in the user details.** The list fetches
+  its rows and counts anew and keeps search, filter and page, which a reload
+  of the browser page would drop. In the details it shows whether a link has
+  been redeemed meanwhile.
+- The one-time CSV downloads have English file names:
+  `weft-activation-links.csv` (was `weft-aktivierungslinks.csv`) and
+  `weft-passwords.csv` (was `weft-passwoerter.csv`). The columns are
+  unchanged.
+- **Dialog buttons stay in view.** The buttons of every dialog now sit in a
+  bar at its bottom edge while the content above scrolls, so a long form
+  such as "new user" no longer has to be scrolled to the end to be
+  submitted.
+- With activation links on and `activation_marker_attr` unset, the user list
+  and the user details now say that outstanding links are not recorded,
+  instead of showing nothing.
+- A tag with a pre-release part (`v0.8.0-rc1`) publishes a release candidate:
+  its own image tag and chart version and a GitHub pre-release. The image
+  tags `latest` and `<major>.<minor>` stay on the last full release.
+
+### Fixed
+- **The import wizard no longer loads every user before its review.** To
+  tell whether its rows collide with anything it paged through the whole
+  user list, 200 at a time, and every page made the server bind and read all
+  users again: with 11000 users that was 55 binds and 55 full searches,
+  about eight seconds against a local slapd. For up to 400 values it now
+  asks the directory for exactly the uids, mail addresses and uidNumbers of
+  its rows and gets the matches back, and an edit in the review asks again
+  for what it brought in. A block of 100 test users among 11000 takes 75 ms
+  that way, and 1 ms with an index on `uid` (see README, "OpenLDAP"). A
+  larger import reads the user list once, in one request, which is cheaper
+  than hundreds of search terms in a directory without that index.
+  - API: `POST /api/users/lookup` with `{ uids, uidPrefixes, mails,
+    uidNumbers }` returns the users matching any of them (admin only, up to
+    2000 keys per request).
+- "Back" from the review of generated test users returns to the
+  generator's form, with what was entered there. It used to open the column
+  mapping, which belongs to an uploaded file and showed nothing sensible.
+- The test data for a single user and the "expired links" dialog fetch
+  their users in one request instead of page by page.
+  - API: `all=1` on `GET /api/users` returns every match in one answer.
+- Attribute names in the directory's answers are matched without regard to
+  case. A server answers with its schema's spelling (`businessCategory`); a
+  different spelling in `activation_marker_attr`, `mail_attr` or a
+  `[[user_attr]]` made weft read the attribute as empty -- for the marker,
+  no user ever showed as "not activated".
+- The API no longer renames the entry the admin logs in with (`403`), nor
+  another user onto the admin uid (`409`). The UI never offered the first;
+  a direct API call could do both, leaving the admin without an entry or
+  creating an account nobody could log in to.
+
 ## [0.7.0] - 2026-11-30
 
 Upgrading from 0.6.0: no configuration change is required. To see who has
@@ -335,7 +452,8 @@ First public release.
 - Docs and OpenBSD operational examples: `weft.toml`, `ldapd.conf` (schema +
   ACLs), `rc.d` service, `relayd` TLS termination.
 
-[Unreleased]: https://github.com/isnogudus/weft/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/isnogudus/weft/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/isnogudus/weft/releases/tag/v0.8.0
 [0.7.0]: https://github.com/isnogudus/weft/releases/tag/v0.7.0
 [0.6.0]: https://github.com/isnogudus/weft/releases/tag/v0.6.0
 [0.5.0]: https://github.com/isnogudus/weft/releases/tag/v0.5.0

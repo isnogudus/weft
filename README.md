@@ -34,7 +34,11 @@ identifiers and API are English.
   anywhere, the admin never learns the password, and weft still keeps no
   state and no service account — see [Activation links](#activation-links).
   With `activation_marker_attr` the user list shows who has not activated
-  yet.
+  yet, and accounts whose link ran out can be given new links or deleted in
+  one go.
+- **Account lock.** An account can be locked and unlocked again: locked, it
+  cannot log in anywhere, and unlocking makes the password it had work again
+  — see [Locking accounts](#locking-accounts).
 - **Bulk import.** Upload a CSV, Excel (.xlsx) or Apple Numbers user list, map
   its columns, review/edit every row in the browser, then create the users.
   Files are parsed client-side. Rows without a password get an activation link
@@ -125,6 +129,55 @@ olcAccess: {1}to *
   by * none
 ```
 
+That is the `cn=config` form. A server configured through `slapd.conf` takes
+the same rules as `access` directives in the section of the database, after
+its `database` and `suffix` lines; `olcAccess:` is not a `slapd.conf`
+directive and keeps slapd from starting. Continuation lines must start with
+white space:
+
+```
+access to attrs=userPassword
+    by self =w
+    by anonymous auth
+    by * none
+access to *
+    by self read
+    by users read
+    by * none
+```
+
+Check the file before restarting: `slaptest -u -f /path/to/slapd.conf`.
+
+The first rule whose `to` matches decides, so the `userPassword` rule has to
+come before any `to *`. If the directory already has rules, keep them and put
+only what is missing in front: the catch-all above denies anonymous reads,
+which other services of yours (a mail server looking up users before it
+binds, say) may rely on.
+
+A catch-all there must be, though. A database without any access rule lets
+everyone read everything; as soon as it has one, slapd ends the list with an
+implicit `access to * by * none`. The `userPassword` rule alone therefore
+makes every other attribute unreadable to everyone but the rootdn: users
+cannot see their own entry in weft, other services find nothing, and an
+activation sets the password but leaves the marker behind (logged). To keep
+what an unconfigured database allowed, end the list with
+`access to * by * read`.
+
+**Index what weft searches for.** Before an import weft asks which of the
+new uids, mail addresses and uidNumbers are taken. Without an index slapd
+compares every user with every value asked for; with one the answer does not
+depend on the size of the directory (100 uids among 11000 users: 75 ms
+without, 1 ms with). In `slapd.conf`, in the section of the database:
+
+```
+index objectClass,uid,mail,uidNumber eq
+```
+
+Name the attributes weft is configured with (`user_id_attr`, `mail_attr`,
+`mail_alias_attr`). An index added to an existing database has to be built
+once, with slapd stopped: `slapindex -f /path/to/slapd.conf uid mail
+uidNumber`, run as the user slapd runs as.
+
 The rootdn bypasses ACLs and needs no rule. `{1}` grants authenticated users
 read (needed for the UI's own-profile and group views); tighten `by users read`
 to `by self read` if users must not see each other. Anonymous needs nothing
@@ -157,6 +210,51 @@ dc=example,dc=org
   do not move along. On ldapd the entry really is a new one (see
   [Verified ldapd facts](#verified-ldapd-facts)); on OpenLDAP the entry and
   its `entryUUID` are kept, which helps applications that key on that.
+  The entry the admin logs in with cannot be renamed, and no user can be
+  renamed onto the admin uid; the API refuses both.
+
+### Locking accounts
+
+"Lock" in the user details switches an account off without deleting it or
+losing its password. weft puts a `!` between the scheme and the hash of
+`userPassword`, the way `passwd -l` does in a shadow file:
+
+```
+userPassword: {CRYPT}$2b$12$...      before
+userPassword: {CRYPT}!$2b$12$...     locked
+```
+
+The server still sees a `{CRYPT}` value, and no password verifies against
+it. "Unlock" removes the `!`, and the password from before the lock works
+again — nobody has to know it, and nothing is hashed anew.
+
+- **What it stops:** every bind as that user. That covers weft itself
+  (an open weft session ends with the next request, since weft binds for
+  each one) and every application that checks passwords against the
+  directory.
+- **What it does not stop:** sessions an application opened before the lock,
+  and logins that never ask the directory for the password — SSH keys,
+  Kerberos, tokens an application issued itself. The entry also stays
+  visible to everything that reads the directory, group memberships
+  included.
+- **A new password or a new activation link also unlocks**, because both
+  replace the value the lock is kept in. The dialogs say so beforehand.
+- **Pending activations can be locked too.** The link is dead while the lock
+  is on and works again after the unlock, if it has not expired by then.
+- The lock travels with a rename.
+- The user list marks locked accounts, counts them and can show only them.
+
+weft locks a value only in a scheme the server verifies as a hash: `{CRYPT}`,
+`{SHA}` and `{SSHA}` on ldapd; on OpenLDAP also `{MD5}`, `{SMD5}`, the
+`{SHA256}`/`{SHA384}`/`{SHA512}` family with and without salt, and
+`{ARGON2}`. Everything weft writes is `{CRYPT}`. An entry without a
+password, with a cleartext one or with a pass-through value such as
+`{SASL}` is refused with a message rather than half locked. The entry the
+admin logs in with cannot be locked.
+
+Locking needs no new ACL: it is the admin (the rootdn) who reads and
+rewrites `userPassword`. An admin DN that is not the rootdn needs read
+access to `userPassword`, which the write-only rule above does not give.
 
 ### Naming users by cn instead of uid
 
@@ -186,7 +284,8 @@ These shaped the design (checked against the ldapd source and man pages):
 |------|---------------------|
 | Ships `core`, `inetorgperson`, `nis` schemas and **enforces** loaded schema | Entries carry the full objectClass chain and all MUST attributes |
 | **No ModifyDN/ModRDN** operation | uid rename is done as *add-new → fix memberUid → delete-old* (not atomic) |
-| Bind verifies `{CRYPT}` (= bcrypt on OpenBSD), `{SHA}`, `{SSHA}` | weft writes `userPassword: {CRYPT}$2b$...`; it never verifies hashes itself and reads them only to copy them verbatim in a uid rename |
+| Bind verifies `{CRYPT}` (= bcrypt on OpenBSD), `{SHA}`, `{SSHA}` | weft writes `userPassword: {CRYPT}$2b$...`; it never verifies hashes itself and reads them only to copy them verbatim in a uid rename and for the [account lock](#locking-accounts) |
+| A value in any other scheme, or in none, is compared as **cleartext** | weft locks only values in the three schemes above; `{CRYPT}!$2b$...` stays a `{CRYPT}` value that no password matches |
 | ACL subjects are only `any` / `self` / a single DN | Admin = rootdn; users limited to `by self` userPassword writes |
 | The namespace suffix entry is **not** auto-created | the setup wizard creates the base entry (`dc=`/`o=`/`ou=`) before the OUs, so the directory may start empty |
 
@@ -298,7 +397,7 @@ examples do for the `[[user_attr]]` tables).
 | `bcrypt_cost` | `12` | `WEFT_BCRYPT_COST` | cost of the `{CRYPT}$2b$` hash weft writes |
 | `max_password_length` | `72` | — | bcrypt truncates beyond 72 bytes |
 | **Activation links** | | | |
-| `activation_secret` | *(empty = off)* | `WEFT_ACTIVATION_SECRET` | HMAC key for [activation links](#activation-links), at least 32 characters; changing it invalidates every link not yet redeemed |
+| `activation_secret` | *(empty = off)* | `WEFT_ACTIVATION_SECRET` | HMAC key for [activation links](#activation-links), at least 32 characters; changing it invalidates every link not yet redeemed and hides the recorded activation times |
 | `activation_link_ttl` | `168h` | `WEFT_ACTIVATION_LINK_TTL` | how long a link stays redeemable after it was issued |
 | `activation_marker_attr` | *(empty = off)* | `WEFT_ACTIVATION_MARKER_ATTR` | LDAP attribute in which weft notes an outstanding link, so the user list can show [who has not activated yet](#pending-activations); needs a `by self` write rule for that attribute |
 | **Sandbox (Unix; no-op elsewhere)** | | | |
@@ -416,7 +515,8 @@ helm install weft oci://ghcr.io/isnogudus/charts/weft \
 ```
 
 The image alone is `ghcr.io/isnogudus/weft:<version>` (also `:<major>.<minor>`
-and `:latest`). The chart ([`charts/weft`](charts/weft)) runs weft the way a
+and `:latest`). Release candidates are published under their full version
+only, e.g. `:0.8.0-rc1`, and never move the other two tags. The chart ([`charts/weft`](charts/weft)) runs weft the way a
 cluster expects:
 
 - **One replica.** Sessions live in memory, each holding the credentials weft
@@ -496,7 +596,10 @@ link         = https://<weft>/activate#uid=<uid>&token=<token>
 - **One-time.** Activation binds *as the user* with the derived value and
   replaces `userPassword` with the hash of the new password, over the
   `by self` write access weft requires anyway — no new ACL. After that the
-  derived value no longer binds, and neither does a second click.
+  derived value no longer binds, and neither does a second click. Where that
+  rule is missing, the directory accepts the link's bind and refuses the
+  write: the page then says that the directory did not let the account set
+  its password, the log names the rule, and the link stays good.
 - **The admin never knows the password.** It is generated on activation and
   shown to whoever opened the link.
 - **Expiry is tamper-proof.** The expiry is part of the token and therefore
@@ -528,21 +631,51 @@ businessCategory: weft-activation:2026-12-06T00:00:00Z
 The value is the link's expiry and nothing else: no token, no part of the
 link. Reading it tells only that the account has not been activated. With
 the option set, the user list marks such users ("not activated" / "link
-expired"), counts them, and can show only them; the user details say until
-when the link is valid.
+expired") and counts them. The filter buttons above the list — "Not
+activated", "Link expired", next to "Locked" — show only them, with a column
+saying until when each link is good; the user details say the same.
+
+When the user redeems the link, the value changes to the time that happened,
+signed by weft:
+
+```
+businessCategory: weft-activated:2026-12-02T11:04:31Z:9f2c41d07a6e5b3c8d1f0a2b4c6e8f10
+```
+
+The user details then read "activated on …", which is what to look at when
+someone says the activation did not work. The note stays through later
+password changes and is replaced by a new link.
+
+The last part is a MAC over the uid and the time, keyed from
+`activation_secret`. weft shows an activation time only if it fits, so a
+user — who may write the attribute — can remove the note or put back an
+earlier one of their own, but cannot make up a time or copy someone else's.
+Three things follow from the signature:
+
+- A rename through weft signs the note for the new uid. A rename done
+  elsewhere leaves a note that no longer fits, and no time is shown.
+- Changing `activation_secret` makes every existing note unverifiable: the
+  activation times disappear from the user details.
+- Several weft instances in front of one directory need the same secret to
+  show each other's notes, as they do for the links.
 
 - **Written** by the admin when a link is issued, on creation, import or
   "Create activation link".
-- **Removed** by the user, in the same modify that sets their password on
-  activation, and by the admin when a password is set through weft. A new
-  link replaces it.
+- **Turned into the activation time** by the user, in the same modify that
+  sets their password on activation.
+- **Removed** by the admin when a password is set through weft for a pending
+  account: nobody redeemed a link, so no activation is noted. A new link
+  replaces whatever was there.
 - **Display only.** Whether a link works is decided by `userPassword` and the
-  link's own expiry. The marker never is consulted for that.
+  link's own expiry. The marker never is consulted for that. A missing
+  activation time proves nothing either: the user can remove the note.
+  weft's log has the event (`activation: uid "alice" activated`) from the
+  server's side.
 
 Pick an attribute that the user entries' object classes allow (with weft's
 `inetOrgPerson` entries e.g. `businessCategory` or `employeeType`), that
 takes more than one value if anything else is stored in it — weft only ever
-touches its own `weft-activation:` value — and that no other service uses or
+touches its own `weft-activation:` / `weft-activated:` value — and that no other service uses or
 displays. It must not be one weft manages itself or a `[[user_attr]]`.
 
 **The directory needs one more rule**: users must be able to write that
@@ -563,12 +696,17 @@ olcAccess: {1}to attrs=businessCategory
   by * none
 ```
 
+In `slapd.conf` that is `access to attrs=businessCategory`, followed by the
+same `by` lines.
+
 Without the rule activation still works: weft sets the password alone, logs
 a warning naming the attribute, and the marker stays behind until the admin
-sets a password or issues a new link. The same happens — without a warning —
-if users can write the attribute but not read it. The rule lets a user put
-anything into that one attribute of their own entry, which is why it should
-be one nothing else relies on.
+sets a password or issues a new link. A user who cannot read their own entry
+at all leaves the marker behind too, with a warning of its own. One who can
+write the attribute but not read it still notes the activation; a password
+change of a pending account then leaves the marker without a warning. The
+rule lets a user put anything into that one attribute of their own entry,
+which is why it should be one nothing else relies on.
 
 The marker follows what goes through weft. A password set with another tool
 (`ldappasswd`, `ldapmodify`) kills the link but leaves the marker, so the
@@ -589,11 +727,15 @@ not shown; they keep working.
   internal hostname or a port-forward.
 - Behind a reverse proxy set `trusted_proxies`, or all clients share one
   activation rate-limit bucket.
-- An expired, unredeemed link leaves a locked account behind until the admin
-  issues a new link, sets a password or deletes the user. weft does not clean
-  such accounts up by itself; with
-  [`activation_marker_attr`](#pending-activations) the user list shows them
-  as "link expired". Expiry is weft's decision: the directory still holds the
+- An expired, unredeemed link leaves an account nobody can log in to, until
+  the admin issues a new link, sets a password or deletes the user. weft does
+  not clean such accounts up by itself — it has no service account to do
+  that with. With [`activation_marker_attr`](#pending-activations) the user
+  list shows them as "link expired", and an "Expired links (n)" button opens
+  them all in one dialog: tick the ones meant, then issue new links (offered
+  once as `weft-activation-links.csv`, like after an import) or delete the
+  accounts. [Locked](#locking-accounts) accounts are listed there but left
+  alone, since a new link would unlock them. Expiry is weft's decision: the directory still holds the
   hash of the link's bind password, which only someone with both the link and
   `activation_secret` could compute. Issuing a new link, setting a password
   or changing the secret makes the old link worthless for good.
@@ -650,12 +792,16 @@ The design, with the alternatives that were rejected, is written up in
   proof, and it is rate-limited per client IP.
 - **Password hashes are opaque to weft.** It never reads `userPassword` to
   display, compare or verify it; only the directory server verifies it, on
-  bind. The one read is the uid rename on ldapd, which has no ModifyDN and
-  copies the value verbatim into the new entry (as the rootdn). That keeps the
-  `by self =w` ACL sufficient. The flip side: weft does not restore an entry's
-  previous `userPassword` value. Where it puts an old password back, it hashes
-  the plaintext again, so e.g. an `{SSHA}` value becomes `{CRYPT}$2b$…` for the
-  same password.
+  bind. It is read in two places, both as the admin (the rootdn): the uid
+  rename on ldapd, which has no ModifyDN and copies the value verbatim into
+  the new entry, and the [account lock](#locking-accounts), which rewrites
+  the value in place and tells from it whether an account is locked — so the
+  admin's user list asks the server for `userPassword` along with the other
+  attributes. No hash leaves weft: the API reports `locked` and nothing
+  else. That keeps the `by self =w` ACL sufficient. Apart from the lock weft
+  does not restore an entry's previous `userPassword` value. Where it puts
+  an old password back, it hashes the plaintext again, so e.g. an `{SSHA}`
+  value becomes `{CRYPT}$2b$…` for the same password.
 - Certificate verification can be skipped for a self-signed LDAP server via
   `insecure_skip_verify` / `-insecure` (a startup warning is logged); prefer
   pinning the CA with `ca_cert_file`.
@@ -829,6 +975,8 @@ POST /setup/bootstrap
 GET/POST /users        GET/PUT/DELETE /users/{uid}
 POST /users/{uid}/password    POST /users/{uid}/rename    GET /users/{uid}/groups
 POST /users/{uid}/activation  GET  /password/suggest      POST /activate
+POST /users/{uid}/lock        POST /users/{uid}/unlock
+POST /users/import            POST /users/lookup
 GET/POST /groups       DELETE /groups/{cn}
 POST /groups/{cn}/members     DELETE /groups/{cn}/members/{uid}
 ```
@@ -836,8 +984,9 @@ POST /groups/{cn}/members     DELETE /groups/{cn}/members/{uid}
 `/users*`, `/groups*`, `/password/suggest` and `/setup/bootstrap` are
 admin-only; `/me*` is available to every authenticated user. Besides `/login`,
 the unauthenticated endpoints are `GET /setup/status` — reachability plus the
-admin identity for the login screen, `{ reachable, adminUid, adminDn }`,
-nothing about the directory's contents —, `GET /healthz` (see below) and
+admin identity and weft's version for the login screen,
+`{ reachable, adminUid, adminDn, version }`, nothing about the directory's
+contents —, `GET /healthz` (see below) and
 `POST /activate`.
 
 `POST /users` (and each row of `POST /users/import`) takes `password` as
@@ -850,7 +999,8 @@ issues a new link for an existing user (`{ token, expires }`) and invalidates
 the current password. `POST /users/{uid}/rename` (`{ newUid }`) answers
 `{ ok, activation }` with a replacement when the rename invalidated an
 outstanding link weft knew of, or `{ ok, activationLost: true }` when it
-could not issue one. The link is `<origin>/activate#uid=<uid>&token=<token>`;
+could not issue one; it answers `403` for the admin's own entry and `409`
+when `newUid` is the admin uid. The link is `<origin>/activate#uid=<uid>&token=<token>`;
 building it is the client's job, since only the browser knows weft's public
 address.
 
@@ -859,11 +1009,33 @@ address.
 for all three), `410` for an expired one, `429` when rate-limited, `404`
 without `activation_secret`.
 
+`POST /users/{uid}/lock` and `POST /users/{uid}/unlock` take no body and
+answer `{ ok }`; both are idempotent. Locking answers `403` for the admin's
+own entry and `409` for an account without a password or with one in a
+format weft does not lock. A locked user carries `locked: true`.
+
 `GET /users` supports `q` (search term), `page` (1-based, default 1) and
-`pageSize` (default 25, max 200), returning `{ users, total, page, pageSize }`.
+`pageSize` (default 25, max 200), returning
+`{ users, total, page, pageSize, counts }`. `all=1` returns every match in one
+answer instead of a page — every request reads all users from the directory
+whatever page it asks for, so a client that needs them all should ask once.
+A client that only needs to know whether certain names are taken should not
+ask for all users at all: `POST /users/lookup` takes
+`{ uids, uidPrefixes, mails, uidNumbers }` (up to 2000 keys) and returns
+`{ users }`, everyone matching at least one of them. The directory is searched
+for exactly these values; `mails` matches primary addresses and aliases. The
+import wizard uses it to find collisions before its review, as long as it has
+at most 400 values to ask about; a larger import reads the list once with
+`all=1`, which a directory without an index on uid and mail answers faster
+than hundreds of search terms.
+`counts` is
+`{ pending, expired, locked }` over everything `q` matches, whatever status
+filter narrows the page. `locked=1` lists locked accounts only.
 With `activation_marker_attr`, a user whose activation link is outstanding
-carries `pendingActivation: { expires, expired }`, `pending=1` narrows the
-list to those users, and `GET /meta` says `activationMarker: true`.
+carries `pendingActivation: { expires, expired }`, one who redeemed a link
+`activatedAt`, `pending=1` narrows the
+list to those users, `pending=expired` to those whose link has run out, and
+`GET /meta` says `activationMarker: true`.
 LDAP has no offset-based pagination, so the term-filtered result set is
 fetched and sorted in full on every request; only the requested page is sent
 to the browser (see `internal/directory/ldapclient.ListUsers`).

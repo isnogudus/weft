@@ -326,6 +326,7 @@ func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 		Reachable: reachable,
 		AdminUID:  s.cfg.AdminUID,
 		AdminDN:   s.cfg.AdminBindDN(),
+		Version:   s.version,
 	})
 }
 
@@ -360,9 +361,17 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	page := queryInt(r, "page", 1, 1, 1<<30)
 	pageSize := queryInt(r, "pageSize", defaultUserPageSize, minUserPageSize, maxUserPageSize)
 	// pending=1 narrows the list to users whose activation link is outstanding,
-	// expired ones included -- the answer to "who has not activated yet".
-	// Without a marker in the directory nobody is known to be pending.
-	pendingOnly := r.URL.Query().Get("pending") == "1"
+	// expired ones included -- the answer to "who has not activated yet";
+	// pending=expired to those whose link has run out. Without a marker in the
+	// directory nobody is known to be pending. locked=1 narrows it to locked
+	// accounts.
+	pending := r.URL.Query().Get("pending")
+	lockedOnly := r.URL.Query().Get("locked") == "1"
+	// all=1 hands out every match in one answer. Each request costs a bind and
+	// a search over all users whatever page it asks for, so a client that
+	// needs the whole list -- the import wizard checking for collisions --
+	// must not page through it: that multiplies the cost by the page count.
+	all := r.URL.Query().Get("all") == "1"
 	s.withConn(w, r, func(c directory.Conn) {
 		// LDAP has no offset-based pagination (see ldapclient.ListUsers): the
 		// full (term-filtered) result set is fetched and sorted server-side as
@@ -372,10 +381,39 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 			writeDirError(w, err)
 			return
 		}
-		if pendingOnly {
-			us = slices.DeleteFunc(us, func(u directory.User) bool { return u.ActivationExpires.IsZero() })
+		// The counts describe everything the search term matches, whatever
+		// status filter the page itself is narrowed by.
+		now := time.Now()
+		expired := func(u directory.User) bool {
+			return !u.ActivationExpires.IsZero() && !now.Before(u.ActivationExpires)
 		}
+		var counts userCountsDTO
+		for _, u := range us {
+			if !u.ActivationExpires.IsZero() {
+				counts.Pending++
+			}
+			if expired(u) {
+				counts.Expired++
+			}
+			if u.Locked {
+				counts.Locked++
+			}
+		}
+		us = slices.DeleteFunc(us, func(u directory.User) bool {
+			switch {
+			case pending == "1" && u.ActivationExpires.IsZero():
+				return true
+			case pending == "expired" && !expired(u):
+				return true
+			case lockedOnly && !u.Locked:
+				return true
+			}
+			return false
+		})
 		total := len(us)
+		if all {
+			page, pageSize = 1, max(total, 1)
+		}
 		start := (page - 1) * pageSize
 		if start > total {
 			start = total
@@ -386,6 +424,7 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, userListDTO{
 			Users: toUserDTOs(us[start:end]), Total: total, Page: page, PageSize: pageSize,
+			Counts: counts,
 		})
 	})
 }
@@ -505,6 +544,10 @@ const activationInvalidMsg = "activation link is invalid or has already been use
 const activationExpiredMsg = "activation link has expired"
 const activationDisabledMsg = "activation links are not enabled on this server"
 
+// activationRefusedMsg answers a good link the directory would not let its
+// user redeem: the account may not write its own userPassword.
+const activationRefusedMsg = "the directory did not allow this account to set its password"
+
 // handleActivate redeems an activation link: it binds as the user with the
 // password derived from the token, sets a generated password and returns it --
 // the only time that password is shown. It is public on purpose and looks at
@@ -534,6 +577,15 @@ func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, service.ErrActivationExpired):
 		writeError(w, http.StatusGone, activationExpiredMsg)
+		return
+	case errors.Is(err, directory.ErrPermission):
+		// The link was good -- the bind as the user succeeded -- and then the
+		// directory refused that user the write to their own userPassword.
+		// Nothing changed, so the link still works once the rule is there.
+		applog.Warnf("activation: uid %q: the directory refused the account the write to its own userPassword; "+
+			"users need write access to their own userPassword (see README, \"Authorization model\"). "+
+			"The link was not used up", req.UID)
+		writeError(w, http.StatusForbidden, activationRefusedMsg)
 		return
 	default:
 		// The bind succeeded or never got that far; either way this is the
@@ -594,6 +646,12 @@ func (s *Server) handleRenameUser(w http.ResponseWriter, r *http.Request) {
 		act, err := s.svc.RenameUser(r.Context(), c, oldUID, req.NewUID)
 		switch {
 		case err == nil:
+		case errors.Is(err, service.ErrAdminEntry):
+			writeError(w, http.StatusForbidden, adminEntryMsg)
+			return
+		case errors.Is(err, service.ErrAdminUIDTaken):
+			writeError(w, http.StatusConflict, adminUIDTakenMsg)
+			return
 		case errors.Is(err, service.ErrRenamedWithoutLink):
 			// The rename is done and cannot be reported as failed; say what
 			// is left to do instead.
@@ -610,6 +668,53 @@ func (s *Server) handleRenameUser(w http.ResponseWriter, r *http.Request) {
 			noStore(w)
 		}
 		writeJSON(w, http.StatusOK, renamedUserDTO{OK: true, Activation: toActivationDTO(act)})
+	})
+}
+
+// --- account lock ---
+
+// Fixed answers for what stands in the way of a rename or a lock.
+const adminEntryMsg = "the admin account cannot be renamed or locked"
+const adminUIDTakenMsg = "the admin uid cannot be given to another user"
+const noPasswordMsg = "this account has no password, so there is nothing to lock"
+const passwordFormatMsg = "the password of this account is stored in a format weft cannot lock"
+
+// handleLockUser and handleUnlockUser switch an account off and on again
+// without touching what its password is: a locked account cannot bind anywhere,
+// and unlocking makes the password from before the lock work again.
+func (s *Server) handleLockUser(w http.ResponseWriter, r *http.Request) {
+	s.setLocked(w, r, true)
+}
+
+func (s *Server) handleUnlockUser(w http.ResponseWriter, r *http.Request) {
+	s.setLocked(w, r, false)
+}
+
+func (s *Server) setLocked(w http.ResponseWriter, r *http.Request, locked bool) {
+	uid := chi.URLParam(r, "uid")
+	s.withConn(w, r, func(c directory.Conn) {
+		err := s.svc.SetLocked(r.Context(), c, uid, locked)
+		switch {
+		case err == nil:
+		case errors.Is(err, service.ErrAdminEntry):
+			writeError(w, http.StatusForbidden, adminEntryMsg)
+			return
+		case errors.Is(err, directory.ErrNoPassword):
+			writeError(w, http.StatusConflict, noPasswordMsg)
+			return
+		case errors.Is(err, directory.ErrPasswordFormat):
+			writeError(w, http.StatusConflict, passwordFormatMsg)
+			return
+		default:
+			writeDirError(w, err)
+			return
+		}
+		if locked {
+			applog.Infof("lock: account %q locked", uid)
+		} else {
+			applog.Infof("lock: account %q unlocked", uid)
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 }
 

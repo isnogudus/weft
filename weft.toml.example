@@ -193,7 +193,8 @@ admin_uid = "admin"
 # weft stores (hashed) until activation. It is the only thing weft needs for
 # this, and it is configuration, not state:
 #   * generate it once:  openssl rand -base64 32   (at least 32 characters)
-#   * changing it invalidates every link not yet redeemed, nothing else
+#   * changing it invalidates every link not yet redeemed and hides the
+#     activation times recorded so far (see activation_marker_attr)
 #   * several weft instances in front of one directory need the same value
 #   * keep this file root-only (0600); the value is never logged
 # Empty (default) turns the feature off: creating a user requires a password.
@@ -204,8 +205,10 @@ admin_uid = "admin"
 # activation_marker_attr: an LDAP attribute in which weft notes that a user's
 # link is outstanding, and until when ("weft-activation:2026-12-06T00:00:00Z"),
 # so the user list can show who has not activated yet. Without it weft cannot
-# tell a pending account from an activated one. The value holds no token; it
-# is display only.
+# tell a pending account from an activated one. When the user redeems the
+# link, the value becomes the time of that, signed with a key derived from
+# activation_secret ("weft-activated:<time>:<mac>"), shown in the user
+# details. The value holds no token; it is display only.
 #   * pick an attribute the user entries allow and nothing else uses or
 #     displays, e.g. "businessCategory" or "employeeType"
 #   * users must be able to write it in their own entry -- the user removes

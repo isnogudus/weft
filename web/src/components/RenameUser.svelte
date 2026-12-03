@@ -59,7 +59,7 @@
       {:else}
         <p class="error">{t('Der bisherige Aktivierungslink ist ungültig geworden, und ein neuer konnte nicht erzeugt werden. Bitte in den Benutzerdetails einen neuen Link erzeugen.')}</p>
       {/if}
-      <div class="row" style="justify-content:flex-end">
+      <div class="modal-actions">
         <button class="primary" type="button" onclick={onDone}>{t('Schließen')}</button>
       </div>
     </div>
@@ -83,7 +83,7 @@
       {/if}
       <label><input type="checkbox" bind:checked={acknowledged} style="width:auto" /> {t('Ich habe geprüft, was am alten Namen hängt.')}</label>
       {#if error}<p class="error">{error}</p>{/if}
-      <div class="row" style="justify-content:flex-end">
+      <div class="modal-actions">
         <button type="button" onclick={onClose}>{t('Abbrechen')}</button>
         <button class="danger" type="submit" disabled={busy || unchanged || !newUid.trim() || !acknowledged}>{t('Umbenennen')}</button>
       </div>

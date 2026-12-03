@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  UID_PATTERN, autoMap, buildContext, deriveUid, detectHeaderRow,
-  normalizeHeader, resolveUids, rowsToFields, toRowPayload, validateRow,
+  UID_PATTERN, autoMap, buildContext, deriveUid, detectHeaderRow, lookupKeys,
+  normalizeHeader, resolveUids, rowsToFields, toRowPayload, uidLookupPrefix, validateRow,
 } from './importModel.js'
 
 const userAttrs = [
@@ -299,5 +299,83 @@ describe('resolveUids', () => {
       expect(f.uid).toMatch(UID_PATTERN)
     }
     expect(fields[1].uid.endsWith('2')).toBe(true)
+  })
+})
+
+describe('lookupKeys', () => {
+  it('asks for what the rows could collide with, each value once', () => {
+    const keys = lookupKeys([
+      { uid: 'anna', mail: 'Anna@Example.org', uidNumber: '10001' },
+      { uid: 'anna', mail: 'anna@example.org' },
+      { uid: 'bert', uidNumber: 'abc' },
+      { uid: 'carla', uidNumber: '-3' },
+    ])
+    expect(keys).toEqual({
+      uids: ['anna', 'bert', 'carla'], uidPrefixes: [], mails: ['anna@example.org'], uidNumbers: [10001],
+    })
+  })
+  it('asks for a prefix where the uid is derived from the name', () => {
+    // Namesakes get "anna.mueller2", "anna.mueller3" ...: which are free is
+    // only known with every uid that starts like the name.
+    const keys = lookupKeys([{ givenName: 'Anna', sn: 'Müller', mail: 'a@b.de' }])
+    expect(keys).toEqual({ uids: [], uidPrefixes: ['anna.mueller'], mails: ['a@b.de'], uidNumbers: [] })
+  })
+  it('keeps asking by prefix once a derived uid is assigned', () => {
+    const f = { givenName: 'Anna', sn: 'Müller' }
+    resolveUids([f], [{ uid: 'anna.mueller' }])
+    expect(f.uid).toBe('anna.mueller2')
+    expect(lookupKeys([f])).toMatchObject({ uids: [], uidPrefixes: ['anna.mueller'] })
+    // A uid the admin typed is asked for as it is.
+    expect(lookupKeys([{ ...f, uid: 'amueller', uidManual: true }])).toMatchObject({ uids: ['amueller'], uidPrefixes: [] })
+  })
+  it('asks for nothing where no uid can be derived', () => {
+    expect(lookupKeys([{ givenName: '', sn: '' }, {}])).toEqual({ uids: [], uidPrefixes: [], mails: [], uidNumbers: [] })
+  })
+  it('finds every suffixed namesake through the prefix', () => {
+    // resolveUids judged with the prefix matches alone decides as it would
+    // with the whole directory.
+    const directory = [
+      { uid: 'anna.mueller' }, { uid: 'anna.mueller2' }, { uid: 'anna.mueller3' },
+      { uid: 'bert.meier' }, { uid: 'zoe' },
+    ]
+    const rows = () => [{ givenName: 'Anna', sn: 'Müller' }, { givenName: 'Bert', sn: 'Meier' }]
+    const whole = rows()
+    resolveUids(whole, directory)
+    const { uidPrefixes } = lookupKeys(rows())
+    const matches = directory.filter((u) => uidPrefixes.some((p) => u.uid.startsWith(p)))
+    expect(matches.map((u) => u.uid)).not.toContain('zoe')
+    const targeted = rows()
+    resolveUids(targeted, matches)
+    expect(targeted.map((f) => f.uid)).toEqual(whole.map((f) => f.uid))
+    expect(targeted.map((f) => f.uid)).toEqual(['anna.mueller4', 'bert.meier2'])
+  })
+})
+
+describe('uidLookupPrefix', () => {
+  it('is what every suffixed form of a long uid starts with', () => {
+    const base = deriveUid('Maximilian-Alexander', 'Freiherr-von-Hohenstein')
+    expect(base.length).toBe(32)
+    const prefix = uidLookupPrefix(base)
+    const f = { givenName: 'Maximilian-Alexander', sn: 'Freiherr-von-Hohenstein' }
+    const taken = [{ uid: base }]
+    for (let n = 2; n < 1200; n++) {
+      const g = { ...f }
+      resolveUids([g], taken)
+      expect(g.uid.startsWith(prefix)).toBe(true)
+      taken.push({ uid: g.uid })
+      if (n > 12 && n < 990) n += 97 // sample the two-, three- and four-digit suffixes
+    }
+    expect(base.startsWith(prefix)).toBe(true)
+  })
+  it('leaves a short uid as it is', () => {
+    expect(uidLookupPrefix('anna.mueller')).toBe('anna.mueller')
+  })
+})
+
+describe('lookupKeys for a batch that may share addresses', () => {
+  it('does not ask about the addresses', () => {
+    const rows = [{ uid: 'erika_b000', mail: 'erika@example.org' }, { uid: 'erika_b001', mail: 'erika@example.org' }]
+    expect(lookupKeys(rows, { mails: false })).toEqual({ uids: ['erika_b000', 'erika_b001'], uidPrefixes: [], mails: [], uidNumbers: [] })
+    expect(lookupKeys(rows).mails).toEqual(['erika@example.org'])
   })
 })

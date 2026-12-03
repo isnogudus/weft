@@ -186,6 +186,33 @@ func TestActivationBadBody(t *testing.T) {
 	}
 }
 
+// A directory without the rule that lets users write their own userPassword
+// accepts the link's bind and refuses the write. That is not the link's fault:
+// the answer says so, and the link still works once the rule is in place.
+func TestActivationRefusedByTheDirectory(t *testing.T) {
+	cfg := config.Default()
+	cfg.BaseDN = "dc=example,dc=org"
+	cfg.CookieSecure = false
+	cfg.BcryptCost = 4
+	cfg.ActivationSecret = "test-activation-secret-0123456789abcdef"
+	f := fake.New("rootpw", idalloc.Range{Min: 10000, Max: 10999}, idalloc.Range{Min: 20000, Max: 20999})
+	f.SetSelfPasswordWrite(false)
+	ts := testServerFake(t, cfg, f)
+	admin := adminClient(t, ts)
+	act := createPending(t, admin, "alice")
+
+	resp, _, msg := activate(t, ts, "alice", act.Token)
+	if resp.StatusCode != http.StatusForbidden || msg != activationRefusedMsg {
+		t.Fatalf("refused write: %d %q", resp.StatusCode, msg)
+	}
+
+	f.SetSelfPasswordWrite(true)
+	resp, out, _ := activate(t, ts, "alice", act.Token)
+	if resp.StatusCode != http.StatusOK || out.Password == "" {
+		t.Fatalf("same link after the rule was added: %d", resp.StatusCode)
+	}
+}
+
 func TestActivationRateLimit(t *testing.T) {
 	ts := activationTestServer(t, nil)
 	admin := adminClient(t, ts)

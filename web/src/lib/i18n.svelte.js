@@ -150,10 +150,10 @@ const en = {
   // Activation links (admin side)
   'Zugang': 'Access',
   'Aktivierungslink': 'Activation link',
+  'Neuer Aktivierungslink': 'New activation link',
+  'Aktualisieren': 'Refresh',
   'Aktivierungslink erzeugen': 'Create activation link',
   'Neuen Link erzeugen': 'Create a new link',
-  'davon {n} noch nicht aktiviert': '{n} of them not activated yet',
-  'Nur nicht aktivierte': 'Not activated only',
   'Alle Benutzer sind aktiviert.': 'All users are activated.',
   'Nicht aktiviert': 'Not activated',
   'Link abgelaufen': 'Link expired',
@@ -164,6 +164,59 @@ const en = {
   'Nicht aktiviert, Link abgelaufen am {date}': 'Not activated, link expired on {date}',
   'Mit diesem Konto kann sich niemand anmelden. Neuen Link erzeugen, ein Passwort setzen oder den Benutzer löschen.':
     'Nobody can log in to this account. Create a new link, set a password or delete the user.',
+  'Nicht erfasst. Ob ein Aktivierungslink noch offen ist, zeigt weft nur, wenn activation_marker_attr gesetzt ist.':
+    'Not recorded. weft shows whether an activation link is still outstanding only if activation_marker_attr is set.',
+  'Offene Aktivierungslinks werden nicht angezeigt, weil activation_marker_attr nicht gesetzt ist.':
+    'Outstanding activation links are not shown, because activation_marker_attr is not set.',
+  'Aktiviert am {date}': 'Activated on {date}',
+  'Anzeigen:': 'Show:',
+  'Alle': 'All',
+  'Nicht aktiviert ({n})': 'Not activated ({n})',
+  'Link abgelaufen ({n})': 'Link expired ({n})',
+  'Gesperrt ({n})': 'Locked ({n})',
+  'Link gültig bis': 'Link valid until',
+  'Abgelaufene Links bearbeiten …': 'Handle expired links …',
+  'Aktivierung nicht möglich': 'Activation not possible',
+  'Dieser Link ist unvollständig.': 'This link is incomplete.',
+  'Bitte den Link vollständig aus der Nachricht kopieren und erneut öffnen.':
+    'Please copy the complete link from the message and open it again.',
+  'Wenn Sie Ihr Konto schon aktiviert haben, melden Sie sich mit Ihrem Passwort an. Andernfalls fordern Sie bitte bei der Administration einen neuen Link an.':
+    'If you have already activated your account, log in with your password. Otherwise please ask the administration for a new link.',
+  // Expired activation links
+  'Neue Links ausstellen oder die Konten löschen': 'Issue new links or delete the accounts',
+  'Abgelaufene Aktivierungslinks': 'Expired activation links',
+  'Keine abgelaufenen Links.': 'No expired links.',
+  'Diese Konten wurden nie aktiviert, und ihr Link ist abgelaufen. Anmelden kann sich damit niemand. Ein neuer Link gibt dem Benutzer eine weitere Frist; Löschen entfernt das Konto.':
+    'These accounts were never activated, and their link has expired. Nobody can log in to them. A new link gives the user another period; deleting removes the account.',
+  'Alle auswählen': 'Select all',
+  'Abgelaufen am': 'Expired on',
+  'Gesperrte Konten ({n}) bleiben hier unberührt: Ein neuer Link würde sie entsperren. Sie lassen sich einzeln über die Benutzerliste bearbeiten.':
+    'Locked accounts ({n}) are left alone here: a new link would unlock them. They can be handled one by one from the user list.',
+  '{done} von {total} …': '{done} of {total} …',
+  'Löschen ({n})': 'Delete ({n})',
+  'Neue Links ausstellen ({n})': 'Issue new links ({n})',
+  '{n} Benutzer wirklich löschen? Das lässt sich nicht rückgängig machen.':
+    'Really delete {n} users? This cannot be undone.',
+  '{n} neue Links ausgestellt.': '{n} new links issued.',
+  '{n} Benutzer gelöscht.': '{n} users deleted.',
+  '{n} fehlgeschlagen:': '{n} failed:',
+  '{n} nicht mehr bearbeitet, weil die Sitzung abgelaufen ist.':
+    '{n} not processed, because the session has expired.',
+  // Account lock
+  'Sperren': 'Lock',
+  'Entsperren': 'Unlock',
+  'Gesperrt': 'Locked',
+  'Status': 'Status',
+  'Keine gesperrten Benutzer.': 'No locked users.',
+  'Anmelden ist nicht möglich, das Passwort bleibt erhalten.': 'Logging in is not possible; the password is kept.',
+  'Konto "{uid}" sperren? Anmelden ist dann nicht mehr möglich, weder hier noch bei Anwendungen, die das Verzeichnis nutzen. Das Passwort bleibt erhalten und gilt nach dem Entsperren wieder.':
+    'Lock account "{uid}"? Logging in is then no longer possible, neither here nor in applications that use the directory. The password is kept and works again after unlocking.',
+  'Konto "{uid}" entsperren? Das Passwort von vor der Sperre gilt dann wieder.':
+    'Unlock account "{uid}"? The password from before the lock works again then.',
+  'Anmelden ist nicht möglich. Entsperren macht das Passwort von vor der Sperre wieder gültig; ein neues Passwort oder ein neuer Link hebt die Sperre ebenfalls auf.':
+    'Logging in is not possible. Unlocking makes the password from before the lock valid again; a new password or a new link lifts the lock as well.',
+  'Das Konto wird dabei entsperrt.': 'This unlocks the account.',
+  'Das Konto ist gesperrt. Ein neues Passwort entsperrt es.': 'The account is locked. A new password unlocks it.',
   'Umbenennen': 'Rename',
   'Benutzer {uid} umbenennen': 'Rename user {uid}',
   'Neuer Name ({attr})': 'New name ({attr})',
@@ -219,10 +272,12 @@ const en = {
   'Zur Anmeldung': 'Go to sign in',
   'Dieser Link ist ungültig oder wurde bereits verwendet.': 'This link is invalid or has already been used.',
   'Dieser Link ist abgelaufen.': 'This link has expired.',
-  'Dieser Link ist unvollständig. Bitte den Link vollständig aus der Nachricht kopieren.':
-    'This link is incomplete. Please copy the whole link from the message.',
   'Aktivierungslinks sind auf diesem Server nicht eingerichtet.': 'Activation links are not set up on this server.',
   'Bitte bei der Administration einen neuen Link anfordern.': 'Please ask your administrator for a new link.',
+  'Aktivierung derzeit nicht möglich': 'Activation not possible at the moment',
+  'Das Verzeichnis hat das Setzen Ihres Passworts abgelehnt.': 'The directory refused to set your password.',
+  'Ihr Link ist in Ordnung und bleibt gültig. Bitte geben Sie der Administration Bescheid: Dem Konto fehlt im Verzeichnis das Recht, das eigene Passwort zu setzen. Versuchen Sie es danach erneut.': 'Your link is fine and stays valid. Please tell your administrator: in the directory the account lacks the right to set its own password. Then try again.',
+  'Erneut versuchen': 'Try again',
 
   // Bulk import
   'Importieren': 'Import',
@@ -263,7 +318,7 @@ const en = {
     'Rows without a password get a generated one during the import; every field is editable.',
   'wird erzeugt': 'will be generated',
   'Status': 'Status',
-  'Lade bestehende Benutzer …': 'Loading existing users …',
+  'Prüfe gegen das Verzeichnis …': 'Checking against the directory …',
   'Importiere … {done}/{total}': 'Importing … {done}/{total}',
   'Import starten ({n} Benutzer)': 'Start import ({n} users)',
   '„Import starten“ setzt beim fehlgeschlagenen Block fort.': '“Start import” resumes at the failed chunk.',
@@ -354,6 +409,7 @@ const serverDe = {
   'invalid request': 'ungültige Anfrage',
   'no rows': 'keine Zeilen',
   'too many rows per request (max. 100)': 'zu viele Zeilen pro Anfrage (max. 100)',
+  'too many lookup keys per request (max. 2000)': 'zu viele Suchwerte pro Anfrage (max. 2000)',
   'duplicate uid in the file': 'doppelte uid in der Datei',
   'not found': 'nicht gefunden',
   'already exists': 'existiert bereits',
@@ -381,7 +437,13 @@ const serverDe = {
   'current password is incorrect': 'aktuelles Passwort ist falsch',
   'activation link is invalid or has already been used': 'Aktivierungslink ist ungültig oder wurde bereits verwendet',
   'activation link has expired': 'Aktivierungslink ist abgelaufen',
+  'the directory did not allow this account to set its password': 'Das Verzeichnis hat diesem Konto nicht erlaubt, sein Passwort zu setzen',
   'activation links are not enabled on this server': 'Aktivierungslinks sind auf diesem Server nicht eingerichtet',
+  'the admin account cannot be renamed or locked': 'das Admin-Konto kann nicht umbenannt oder gesperrt werden',
+  'the admin uid cannot be given to another user': 'die Admin-uid kann keinem anderen Benutzer gegeben werden',
+  'this account has no password, so there is nothing to lock': 'dieses Konto hat kein Passwort, es gibt also nichts zu sperren',
+  'the password of this account is stored in a format weft cannot lock':
+    'das Passwort dieses Kontos ist in einem Format gespeichert, das weft nicht sperren kann',
 }
 
 // serverMsg localizes an error message received from the API.

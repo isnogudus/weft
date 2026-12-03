@@ -46,5 +46,12 @@
     <button class="primary" type="submit" disabled={busy || !username || !password} style="width:100%">
       {busy ? t('Anmelden …') : t('Anmelden')}
     </button>
+    <!-- Which release is running: the first thing to know when something
+         looks different from what was expected. -->
+    {#if app.version}<p class="version" data-testid="version">weft {app.version}</p>{/if}
   </form>
 </div>
+
+<style>
+  .version { margin: 0.9rem 0 0; text-align: center; color: var(--muted); font-size: 0.8rem; }
+</style>

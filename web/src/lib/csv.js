@@ -55,3 +55,14 @@ export function toCSV(rows) {
   }
   return rows.map((r) => r.map(esc).join(',')).join('\r\n') + '\r\n'
 }
+
+// File names of the one-time downloads: the activation links and the passwords
+// weft issued. Neither is stored anywhere else.
+export const LINKS_CSV = 'weft-activation-links.csv'
+export const PASSWORDS_CSV = 'weft-passwords.csv'
+
+// csvObjectUrl turns a table into an object URL for a download link. The BOM
+// makes Excel read the file as UTF-8. The caller revokes the URL when done.
+export function csvObjectUrl(table) {
+  return URL.createObjectURL(new Blob(['\ufeff' + toCSV(table)], { type: 'text/csv;charset=utf-8' }))
+}

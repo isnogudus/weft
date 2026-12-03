@@ -394,6 +394,15 @@ func (c Config) IsAdminUID(uid string) bool {
 	return c.AdminUID != "" && strings.EqualFold(uid, c.AdminUID)
 }
 
+// IsAdminEntry reports whether uid names the entry the admin logs in with: the
+// admin uid itself, or the people entry admin_dn points at. Such an entry must
+// not be renamed or locked -- the admin would shut themselves out. The DN
+// comparison is textual, so an admin_dn spelled differently from what weft
+// builds (extra spaces, another escaping) is only caught by its uid.
+func (c Config) IsAdminEntry(uid string) bool {
+	return c.IsAdminUID(uid) || strings.EqualFold(c.UserDN(uid), c.AdminBindDN())
+}
+
 // IsLDAPI reports whether ldap_url uses the ldapi:// scheme (a local Unix-domain
 // socket, e.g. "ldapi:///var/run/ldapi"). For ldapi the connection is local and
 // secured by filesystem permissions, so TLS and allow_plain_bind do not apply

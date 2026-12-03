@@ -30,6 +30,10 @@ type Server struct {
 	static   fs.FS
 	handler  http.Handler
 
+	// version is what the login screen shows (see SetVersion); empty shows
+	// nothing.
+	version string
+
 	// Cached result of the directory reachability probe, shared by /healthz
 	// and /setup/status. Both are unauthenticated and both are polled -- a
 	// container health check every few seconds, /setup/status on every page
@@ -60,6 +64,11 @@ func New(cfg config.Config, dir directory.Directory, staticFS fs.FS) *Server {
 	s.handler = s.routes()
 	return s
 }
+
+// SetVersion sets the version the login screen shows, so whoever stands in
+// front of weft can tell which release is running. It is public: the
+// pre-login status carries it. Call it before serving.
+func (s *Server) SetVersion(v string) { s.version = v }
 
 // Handler returns the root http.Handler.
 func (s *Server) Handler() http.Handler { return s.handler }
@@ -111,12 +120,15 @@ func (s *Server) routes() http.Handler {
 				adm.Get("/users", s.handleListUsers)
 				adm.Post("/users", s.handleCreateUser)
 				adm.Post("/users/import", s.handleImportUsers)
+				adm.Post("/users/lookup", s.handleLookupUsers)
 				adm.Get("/users/{uid}", s.handleGetUser)
 				adm.Put("/users/{uid}", s.handleUpdateUser)
 				adm.Delete("/users/{uid}", s.handleDeleteUser)
 				adm.Post("/users/{uid}/password", s.handleResetPassword)
 				adm.Post("/users/{uid}/activation", s.handleIssueActivation)
 				adm.Post("/users/{uid}/rename", s.handleRenameUser)
+				adm.Post("/users/{uid}/lock", s.handleLockUser)
+				adm.Post("/users/{uid}/unlock", s.handleUnlockUser)
 				adm.Get("/users/{uid}/groups", s.handleUserGroups)
 
 				adm.Get("/password/suggest", s.handleSuggestPassword)

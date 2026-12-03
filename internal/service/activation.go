@@ -47,6 +47,12 @@ var (
 	// ErrActivationExpired is returned for a well-formed link past its expiry.
 	// It is decided from the token alone, without asking the directory.
 	ErrActivationExpired = errors.New("activation link has expired")
+	// ErrAdminEntry is returned when an operation that would shut the admin
+	// out -- renaming or locking -- is asked for the admin's own entry.
+	ErrAdminEntry = errors.New("the admin account cannot be renamed or locked")
+	// ErrAdminUIDTaken is returned by RenameUser when the new name is the
+	// admin uid.
+	ErrAdminUIDTaken = errors.New("the admin uid cannot be given to another user")
 	// ErrRenamedWithoutLink is returned by RenameUser when the rename went
 	// through but the activation link it invalidated could not be replaced.
 	ErrRenamedWithoutLink = errors.New("user was renamed, but no new activation link could be issued")
@@ -192,6 +198,16 @@ func (s *Service) RenameUser(ctx context.Context, c directory.Conn, oldUID, newU
 	if err := validName(s.cfg.UserIDAttr, newUID); err != nil {
 		return nil, err
 	}
+	// The admin logs in by uid, and admin_dn names the entry that login binds
+	// as. Renaming that entry leaves the admin without one; renaming another
+	// user onto the admin uid creates an account nobody can log in to, since
+	// that name always means the admin.
+	if s.cfg.IsAdminEntry(oldUID) {
+		return nil, ErrAdminEntry
+	}
+	if s.cfg.IsAdminUID(newUID) {
+		return nil, ErrAdminUIDTaken
+	}
 	pending := false
 	if s.cfg.ActivationMarkerEnabled() {
 		u, err := c.GetUser(ctx, oldUID)
@@ -217,8 +233,9 @@ func (s *Service) RenameUser(ctx context.Context, c directory.Conn, oldUID, newU
 
 // Activate redeems a link: it binds as uid with the password derived from
 // token, sets a freshly generated password and returns it. It needs no session
-// and no admin -- the user writes their own userPassword, and with it removes
-// the marker of the pending activation, if the directory keeps one.
+// and no admin -- the user writes their own userPassword, and with it turns the
+// marker of the pending activation into a note of when it was redeemed, if the
+// directory keeps one.
 func (s *Service) Activate(ctx context.Context, dir directory.Directory, uid, token string) (string, error) {
 	if !s.cfg.ActivationEnabled() {
 		return "", ErrActivationDisabled
@@ -256,7 +273,7 @@ func (s *Service) Activate(ctx context.Context, dir directory.Directory, uid, to
 	if err != nil {
 		return "", err
 	}
-	if err := c.SetPassword(ctx, uid, hash); err != nil {
+	if err := c.CompleteActivation(ctx, uid, hash, s.now()); err != nil {
 		return "", err
 	}
 	return pw, nil

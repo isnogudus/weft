@@ -1,10 +1,12 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"weft/internal/config"
@@ -191,5 +193,102 @@ func TestImportRequiresAdmin(t *testing.T) {
 	}
 	if code, _ := postImport(t, bob, []importRowReq{row(0, "eve")}); code != http.StatusForbidden {
 		t.Fatalf("non-admin import: want 403, got %d", code)
+	}
+}
+
+// The import wizard asks which of its names, addresses and numbers are taken.
+// The answer holds the users that match and nobody else -- the directory is
+// not handed out as a whole for that.
+func TestLookupUsers(t *testing.T) {
+	ts := activationTestServer(t, nil)
+	admin := adminClient(t, ts)
+	create := func(req createUserReq) userDTO {
+		t.Helper()
+		req.Password = "longpassword12"
+		resp, b := admin.do(http.MethodPost, "/api/users", req)
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("create %s: %d %s", req.UID, resp.StatusCode, b)
+		}
+		var out createdUserDTO
+		if err := json.Unmarshal(b, &out); err != nil {
+			t.Fatal(err)
+		}
+		return getUser(t, admin, req.UID)
+	}
+	create(createUserReq{UID: "anna.mueller", CN: "Anna Mueller", SN: "Mueller",
+		Mail: &mailReq{Mail: "anna@example.org", Aliases: []string{"a.mueller@example.org"}}})
+	create(createUserReq{UID: "anna.mueller2", CN: "Anna Mueller", SN: "Mueller"})
+	bert := create(createUserReq{UID: "bert", CN: "Bert", SN: "B", POSIX: &posixReq{}})
+	create(createUserReq{UID: "carla", CN: "Carla", SN: "C"})
+	// A user may be called like the endpoint; reading it is another method.
+	create(createUserReq{UID: "lookup", CN: "Lookup", SN: "L"})
+	if got := getUser(t, admin, "lookup"); got.UID != "lookup" {
+		t.Fatalf("GET /users/lookup: %+v", got)
+	}
+
+	lookup := func(req lookupUsersReq) []string {
+		t.Helper()
+		resp, b := admin.do(http.MethodPost, "/api/users/lookup", req)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("lookup %+v: %d %s", req, resp.StatusCode, b)
+		}
+		var out lookupUsersDTO
+		if err := json.Unmarshal(b, &out); err != nil {
+			t.Fatal(err)
+		}
+		uids := []string{}
+		for _, u := range out.Users {
+			uids = append(uids, u.UID)
+		}
+		return uids
+	}
+	for name, tc := range map[string]struct {
+		req  lookupUsersReq
+		want []string
+	}{
+		"free names":         {lookupUsersReq{UIDs: []string{"dora", "emil"}}, []string{}},
+		"taken name":         {lookupUsersReq{UIDs: []string{"dora", "carla"}}, []string{"carla"}},
+		"case":               {lookupUsersReq{UIDs: []string{"CARLA"}}, []string{"carla"}},
+		"prefix":             {lookupUsersReq{UIDPrefixes: []string{"anna.mueller"}}, []string{"anna.mueller", "anna.mueller2"}},
+		"primary address":    {lookupUsersReq{Mails: []string{"Anna@Example.org"}}, []string{"anna.mueller"}},
+		"alias":              {lookupUsersReq{Mails: []string{"a.mueller@example.org"}}, []string{"anna.mueller"}},
+		"uidNumber":          {lookupUsersReq{UIDNumbers: []int{bert.POSIX.UIDNumber}}, []string{"bert"}},
+		"free uidNumber":     {lookupUsersReq{UIDNumbers: []int{bert.POSIX.UIDNumber + 500}}, []string{}},
+		"one user, two keys": {lookupUsersReq{UIDs: []string{"anna.mueller"}, Mails: []string{"anna@example.org"}}, []string{"anna.mueller"}},
+		"several kinds":      {lookupUsersReq{UIDs: []string{"carla"}, UIDPrefixes: []string{"ber"}, Mails: []string{"nobody@example.org"}}, []string{"bert", "carla"}},
+		"empty strings":      {lookupUsersReq{UIDs: []string{""}, UIDPrefixes: []string{""}, Mails: []string{""}}, []string{}},
+		"nothing asked":      {lookupUsersReq{}, []string{}},
+	} {
+		if got := lookup(tc.req); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
+	}
+
+	// The answer carries what the wizard compares: the addresses.
+	resp, b := admin.do(http.MethodPost, "/api/users/lookup", lookupUsersReq{UIDs: []string{"anna.mueller"}})
+	if resp.StatusCode != http.StatusOK || !bytes.Contains(b, []byte("a.mueller@example.org")) {
+		t.Errorf("lookup answer without the aliases: %s", b)
+	}
+
+	// A request is bounded; the client splits a larger question.
+	big := lookupUsersReq{}
+	for i := range maxLookupKeys + 1 {
+		big.UIDs = append(big.UIDs, fmt.Sprintf("u%d", i))
+	}
+	if resp, b := admin.do(http.MethodPost, "/api/users/lookup", big); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("oversized lookup: %d %s", resp.StatusCode, b)
+	}
+	big.UIDs = big.UIDs[:maxLookupKeys]
+	if got := lookup(big); len(got) != 0 {
+		t.Errorf("lookup at the limit: %q", got)
+	}
+
+	// Who is in the directory is the admin's to ask.
+	user := newClient(t, ts.URL)
+	if code := user.login("carla", "longpassword12"); code != http.StatusOK {
+		t.Fatalf("user login: %d", code)
+	}
+	if resp, _ := user.do(http.MethodPost, "/api/users/lookup", lookupUsersReq{UIDs: []string{"bert"}}); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("lookup as a user: %d", resp.StatusCode)
 	}
 }
