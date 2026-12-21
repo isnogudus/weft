@@ -4,6 +4,7 @@
   import { t, i18n } from '../lib/i18n.svelte.js'
   import ChangePassword from './ChangePassword.svelte'
   import LangSwitch from './LangSwitch.svelte'
+  import { extraDisplay } from '../lib/userAttrs.js'
 
   let profile = $state(null)
   const userAttrs = app.meta?.userAttrs || []
@@ -62,8 +63,8 @@
             {/if}
           {/if}
           {#each userAttrs as a (a.attr)}
-            {#if profile.extra?.[a.attr]}
-              <tr><th>{attrLabel(a)}</th><td>{profile.extra[a.attr]}</td></tr>
+            {#if extraDisplay(a, profile.extra, i18n.lang)}
+              <tr><th>{attrLabel(a)}</th><td>{extraDisplay(a, profile.extra, i18n.lang)}</td></tr>
             {/if}
           {/each}
         </tbody>
