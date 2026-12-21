@@ -4,6 +4,7 @@
 # statement per line, braces for blocks and lists, "#" for comments, "\" at
 # the end of a line to continue it. Values with spaces or special characters
 # go in double quotes. Check a file without starting weft:  weft -n -config FILE
+# Coming from a weft.toml?  weft -convert weft.toml > weft.conf
 #
 #   name = "value"     defines a macro, used below as $name
 #   include "file"     reads another file at this point (relative paths are

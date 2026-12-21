@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -52,6 +53,8 @@ func run() error {
 		checkOnly   = flag.Bool("n", false, "check the configuration and exit")
 		genKey      = flag.Bool("genkey", false, "print a new activation secret as a file for weft.conf to include, and exit")
 		genKeyRaw   = flag.Bool("genkey-raw", false, "print a new activation secret as the bare value, and exit")
+		convert     = flag.String("convert", "", "convert the given weft.toml to weft.conf on standard output, and exit")
+		convSecrets = flag.String("convert-secrets", "", "with -convert: write the activation secret to this new file and include it")
 	)
 	flag.Parse()
 
@@ -71,6 +74,13 @@ func run() error {
 			fmt.Print(config.ActivationSecretConf(secret))
 		}
 		return nil
+	}
+
+	if *convert != "" {
+		return runConvert(*convert, *convSecrets)
+	}
+	if *convSecrets != "" {
+		return fmt.Errorf("-convert-secrets needs -convert")
 	}
 
 	cfg, warnings, err := config.LoadWithWarnings(*configPath)
@@ -130,6 +140,45 @@ func run() error {
 		// -dev (in-memory fake), or a non-Unix platform (no OS sandbox).
 		return runSingle(cfg, *dev, *devRootpw, assets)
 	}
+}
+
+// runConvert writes the weft.conf for the weft.toml at path to standard
+// output. With secretsPath, the activation secret goes into that file, which
+// must not exist yet, and the weft.conf includes it.
+func runConvert(path, secretsPath string) error {
+	if secretsPath != "" {
+		abs, err := filepath.Abs(secretsPath)
+		if err != nil {
+			return err
+		}
+		secretsPath = abs
+	}
+	res, err := config.ConvertTOML(path, secretsPath)
+	if err != nil {
+		return err
+	}
+	if res.Secret != "" && secretsPath != "" {
+		// O_EXCL: never overwrite a secret that is already in use.
+		f, err := os.OpenFile(secretsPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return fmt.Errorf("convert: %w", err)
+		}
+		if _, err := f.WriteString(config.ActivationSecretConf(res.Secret)); err != nil {
+			f.Close()
+			return fmt.Errorf("convert: %w", err)
+		}
+		if err := f.Close(); err != nil {
+			return fmt.Errorf("convert: %w", err)
+		}
+		fmt.Fprintf(os.Stderr, "weft: activation secret written to %s (mode 0600)\n", secretsPath)
+	} else if secretsPath != "" {
+		fmt.Fprintf(os.Stderr, "weft: %s has no activation_secret; %s was not written\n", path, secretsPath)
+	}
+	for _, w := range res.Warnings {
+		fmt.Fprintln(os.Stderr, "weft: warning:", w)
+	}
+	fmt.Print(res.Conf)
+	return nil
 }
 
 // runSingle runs weft as a single process. It is used only for -dev (the

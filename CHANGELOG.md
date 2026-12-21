@@ -7,8 +7,10 @@ All notable changes to this project are documented here. The format is based on
 ## [0.10.0] - 2026-12-21
 
 Upgrading from 0.9: **the configuration file has a new format, and weft no
-longer reads `weft.toml`.** Rewrite it as `weft.conf`; "Migrating from
-weft.toml" in the README maps every option. `WEFT_*` environment variables
+longer reads `weft.toml` at start.** Convert it once with
+`weft -convert weft.toml -convert-secrets weft.secrets > weft.conf`;
+"Migrating from weft.toml" in the README has the details and maps every
+option. `WEFT_*` environment variables
 and flags are unchanged, so a deployment configured through the environment
 alone needs no change. In the Helm chart, `weft.configToml` became
 `weft.config`.
@@ -44,6 +46,12 @@ alone needs no change. In the Helm chart, `weft.configToml` became
   `WEFT_ACTIVATION_SECRET` is not subject to the check.
 
 ### Added
+- **`weft -convert FILE`** prints the `weft.conf` for an existing
+  `weft.toml`. With `-convert-secrets FILE` the activation secret goes into a
+  private file of its own, which the result includes; it is never written to
+  `weft.conf`. weft reads the result back and refuses to print one that does
+  not mean the same as the original. A migration aid, to be removed in a
+  later release.
 - **`WEFT_ACTIVATION_SECRET_FILE`** names a raw file that holds nothing but
   the activation secret, the way Docker and Kubernetes hand out secrets
   (`/run/secrets/…`, a Secret volume). It keeps the value out of the

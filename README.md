@@ -378,7 +378,9 @@ The parser is [obsdconf](https://github.com/isnogudus/obsdconf).
 
 Config precedence: defaults < `weft.conf` < `WEFT_*` env vars < flags. Flags:
 `-config`, `-n` (check the configuration and exit), `-genkey` /
-`-genkey-raw` (print a new activation secret and exit), `-listen`, `-insecure`
+`-genkey-raw` (print a new activation secret and exit), `-convert` /
+`-convert-secrets` (turn a `weft.toml` into a `weft.conf`, see
+[Migrating from weft.toml](#migrating-from-wefttoml)), `-listen`, `-insecure`
 (skip LDAP TLS certificate verification — prefer `ca file`), `-log-level`,
 `-dev`, `-dev-rootpw`, `-version`.
 
@@ -444,9 +446,29 @@ The environment variables keep the names and value formats they had before
 
 ### Migrating from weft.toml
 
-Up to 0.9 the configuration was a TOML file. weft no longer reads it and
-refuses a `-config` path ending in `.toml`; rewrite the file as `weft.conf`.
-Environment variables and flags are unchanged.
+Up to 0.9 the configuration was a TOML file. weft no longer reads it at
+start and refuses a `-config` path ending in `.toml`. Environment variables
+and flags are unchanged. `weft -convert` writes the `weft.conf` for an
+existing file:
+
+```sh
+weft -convert /etc/weft.toml -convert-secrets /etc/weft.secrets > /etc/weft.conf
+chown root:_weft /etc/weft.conf /etc/weft.secrets && chmod 0640 /etc/weft.conf /etc/weft.secrets
+weft -n -config /etc/weft.conf
+```
+
+- Only settings that differ from the defaults are written, and the comments
+  of the TOML file are not carried over.
+- The activation secret never goes into `weft.conf`. With `-convert-secrets
+  FILE` it is written to that file (which must not exist yet, mode 0600) and
+  `weft.conf` includes it; without the flag it is left out and weft says so.
+  A configuration that holds the secret must be private, hence the `chmod`.
+- weft reads the result back before printing it and refuses to print a file
+  that does not mean the same as the original. Unknown keys of the TOML file
+  are named on standard error and left out.
+- The converter is a migration aid and will be removed in a later release.
+
+The table maps the options for those who would rather rewrite by hand:
 
 | weft.toml | weft.conf |
 |---|---|

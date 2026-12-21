@@ -25,7 +25,7 @@ func LoadWithWarnings(path string) (Config, []string, error) {
 	if path != "" {
 		if strings.HasSuffix(strings.ToLower(path), ".toml") {
 			return cfg, nil, fmt.Errorf("config: %s: weft no longer reads TOML; "+
-				"rewrite the file as weft.conf (see \"Migrating from weft.toml\" in the README)", path)
+				"convert it with: weft -convert %s > weft.conf (see \"Migrating from weft.toml\" in the README)", path, path)
 		}
 		var err error
 		if cfg, warnings, err = parseConfFile(path, false); err != nil {
