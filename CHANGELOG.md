@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **A user's own profile shows attributes with a default.** The profile left
+  out an attribute the entry does not have, even when a `default` is
+  configured, and showed the raw LDAP value instead of the option's label.
+  It now shows what the user details show to the admin.
+
 ## [0.10.1] - 2026-12-21
 
 Upgrading from 0.10.0: no configuration change is required.

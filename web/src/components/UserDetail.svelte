@@ -5,6 +5,7 @@
   import { t, i18n } from '../lib/i18n.svelte.js'
   import ActivationLink from './ActivationLink.svelte'
   import { formatExpiry } from '../lib/activation.js'
+  import { extraDisplay } from '../lib/userAttrs.js'
 
   let { user: opened, onClose, onEdit, onRename, onChanged } = $props()
   // The dialog shows the user as the list had it and can fetch it anew
@@ -92,13 +93,6 @@
   }
   const userAttrs = app.meta?.userAttrs || []
   const attrLabel = (a) => (i18n.lang === 'de' ? a.labelDe : a.labelEn) || a.attr
-  // Show the configured option's label instead of the raw LDAP value; an
-  // unrecognized stored value (set before Options existed, or by another
-  // tool) falls back to showing it as-is.
-  const extraDisplay = (a, v) => {
-    const o = (a.options || []).find((o) => o.value === v)
-    return o ? (i18n.lang === 'de' ? o.labelDe : o.labelEn) || o.value : v
-  }
   // uid and cn are the identical value when the directory names entries by cn.
   const idAttrIsCN = app.meta?.userIdAttr === 'cn'
 
@@ -151,8 +145,8 @@
             {/if}
           {/if}
           {#each userAttrs as a (a.attr)}
-            {#if user.extra?.[a.attr] || a.default}
-              <tr><th>{attrLabel(a)}</th><td>{extraDisplay(a, user.extra?.[a.attr] || a.default)}</td></tr>
+            {#if extraDisplay(a, user.extra, i18n.lang)}
+              <tr><th>{attrLabel(a)}</th><td>{extraDisplay(a, user.extra, i18n.lang)}</td></tr>
             {/if}
           {/each}
           {#if locked}
