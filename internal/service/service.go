@@ -81,7 +81,7 @@ func (s *Service) CreateUser(ctx context.Context, c directory.Conn, in NewUser) 
 	if err := validText("sn", in.SN); err != nil {
 		return nil, Issued{}, err
 	}
-	extra, err := s.normalizeExtra(in.Extra)
+	extra, err := s.normalizeExtra(s.withExtraDefaults(in.Extra))
 	if err != nil {
 		return nil, Issued{}, err
 	}
@@ -304,6 +304,30 @@ func (s *Service) collapseCNToUID(in *NewUser) {
 	if s.cfg.UserIDAttr == "cn" {
 		in.CN = in.UID
 	}
+}
+
+// withExtraDefaults fills in the configured default of every extra attribute
+// the caller left empty. It is applied when an entry is created, so a new
+// entry carries the default explicitly; an update leaves a missing attribute
+// alone. The input map is not modified.
+func (s *Service) withExtraDefaults(in map[string]string) map[string]string {
+	var out map[string]string
+	for _, a := range s.cfg.UserAttrs {
+		if a.Default == "" || strings.TrimSpace(in[a.Attr]) != "" {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string, len(in)+1)
+			for k, v := range in {
+				out[k] = v
+			}
+		}
+		out[a.Attr] = a.Default
+	}
+	if out == nil {
+		return in
+	}
+	return out
 }
 
 // normalizeExtra validates the extra-attribute values against the configured

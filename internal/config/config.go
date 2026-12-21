@@ -213,8 +213,9 @@ func (c Config) ActivationMarkerEnabled() bool {
 // Options, if non-empty, restricts the value to a fixed set (rendered as a
 // dropdown instead of free text) -- e.g. a tri-state visibility flag.
 // Default, if set, names the option an entry WITHOUT the attribute is shown
-// as: the UI displays and preselects it, but weft does not write it to an
-// entry that lacks the attribute unless the attribute is Required.
+// as. A newly created entry gets the default written; editing an existing
+// entry that lacks the attribute displays and preselects the default but
+// does not write it unless the attribute is Required.
 type UserAttr struct {
 	Attr     string           `toml:"attr"`
 	LabelDE  string           `toml:"label_de"`

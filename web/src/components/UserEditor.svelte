@@ -45,8 +45,9 @@
 
   const userAttrs = app.meta?.userAttrs || []
   // An attribute with a configured default shows that option while the entry
-  // has no value. Such a preselected default is not written back (see
-  // buildPayload), so editing something else leaves the entry untouched.
+  // has no value. A new user gets it written; for an existing user such a
+  // preselected default is not written back (see buildPayload), so editing
+  // something else leaves the entry untouched.
   const defaulted = new Set(userAttrs.filter((a) => a.default && !user.extra?.[a.attr]).map((a) => a.attr))
   let extra = $state({
     ...Object.fromEntries(userAttrs.filter((a) => defaulted.has(a.attr)).map((a) => [a.attr, a.default])),
@@ -103,7 +104,7 @@
       p.extra = {}
       for (const a of userAttrs) {
         const v = extra[a.attr] || ''
-        const untouchedDefault = defaulted.has(a.attr) && v === a.default && !a.required
+        const untouchedDefault = !isNew && defaulted.has(a.attr) && v === a.default && !a.required
         p.extra[a.attr] = untouchedDefault ? '' : v
       }
     }
