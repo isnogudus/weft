@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Default option for attributes with a fixed value set.** `default` in a
+  `[[user_attr]]` table names the option an entry without the attribute is
+  shown as, in the user details and preselected in the editor. weft does not
+  write the default to an entry that lacks the attribute, unless the
+  attribute is `required`.
+
 ## [0.8.0] - 2026-12-02
 
 Upgrading from 0.7.0: no configuration change is required. Three things are

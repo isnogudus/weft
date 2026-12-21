@@ -151,8 +151,8 @@
             {/if}
           {/if}
           {#each userAttrs as a (a.attr)}
-            {#if user.extra?.[a.attr]}
-              <tr><th>{attrLabel(a)}</th><td>{extraDisplay(a, user.extra[a.attr])}</td></tr>
+            {#if user.extra?.[a.attr] || a.default}
+              <tr><th>{attrLabel(a)}</th><td>{extraDisplay(a, user.extra?.[a.attr] || a.default)}</td></tr>
             {/if}
           {/each}
           {#if locked}

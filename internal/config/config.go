@@ -212,11 +212,15 @@ func (c Config) ActivationMarkerEnabled() bool {
 // table). Attr is the LDAP attribute name; the labels are shown in the UI.
 // Options, if non-empty, restricts the value to a fixed set (rendered as a
 // dropdown instead of free text) -- e.g. a tri-state visibility flag.
+// Default, if set, names the option an entry WITHOUT the attribute is shown
+// as: the UI displays and preselects it, but weft does not write it to an
+// entry that lacks the attribute unless the attribute is Required.
 type UserAttr struct {
 	Attr     string           `toml:"attr"`
 	LabelDE  string           `toml:"label_de"`
 	LabelEN  string           `toml:"label_en"`
 	Required bool             `toml:"required"`
+	Default  string           `toml:"default"`
 	Options  []UserAttrOption `toml:"options"`
 }
 
@@ -623,6 +627,9 @@ func (c Config) validateUserAttrs() error {
 				return fmt.Errorf("config: user_attr %q: option %q is listed twice", a.Attr, o.Value)
 			}
 			seenValues[o.Value] = true
+		}
+		if a.Default != "" && !a.HasOption(a.Default) {
+			return fmt.Errorf("config: user_attr %q: default %q is not one of its options", a.Attr, a.Default)
 		}
 	}
 	for _, oc := range c.UserExtraClasses {

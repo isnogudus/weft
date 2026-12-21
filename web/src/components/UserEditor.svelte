@@ -44,7 +44,14 @@
   let aliases = $state((user.mail?.aliases || []).join('\n'))
 
   const userAttrs = app.meta?.userAttrs || []
-  let extra = $state({ ...(user.extra || {}) })
+  // An attribute with a configured default shows that option while the entry
+  // has no value. Such a preselected default is not written back (see
+  // buildPayload), so editing something else leaves the entry untouched.
+  const defaulted = new Set(userAttrs.filter((a) => a.default && !user.extra?.[a.attr]).map((a) => a.attr))
+  let extra = $state({
+    ...Object.fromEntries(userAttrs.filter((a) => defaulted.has(a.attr)).map((a) => [a.attr, a.default])),
+    ...(user.extra || {}),
+  })
   const attrLabel = (a) => (i18n.lang === 'de' ? a.labelDe : a.labelEn) || a.attr
   const optionLabel = (o) => (i18n.lang === 'de' ? o.labelDe : o.labelEn) || o.value
   // A value stored before Options was configured (or set by another tool)
@@ -94,7 +101,11 @@
     }
     if (userAttrs.length) {
       p.extra = {}
-      for (const a of userAttrs) p.extra[a.attr] = extra[a.attr] || ''
+      for (const a of userAttrs) {
+        const v = extra[a.attr] || ''
+        const untouchedDefault = defaulted.has(a.attr) && v === a.default && !a.required
+        p.extra[a.attr] = untouchedDefault ? '' : v
+      }
     }
     return p
   }
