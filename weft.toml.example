@@ -131,12 +131,16 @@ admin_uid = "admin"
 # label_de = "Externe Sichtbarkeit"  # search (e.g. twenty-search's Ldap-External
 # label_en = "External visibility"   # source filter) or out of search entirely.
 #
+# default  = "ShowEverywhere"        # an entry without the attribute is shown
+#                                    # as this option; weft does not write it
+#                                    # to such an entry (unless required = true)
+#
 #   # Options restricts the value to a fixed set, rendered as a dropdown
 #   # instead of free text. An option with value = "" clears the attribute.
 #   [[user_attr.options]]
-#   value    = ""
-#   label_de = "Alle (Standard)"
-#   label_en = "All (default)"
+#   value    = "ShowEverywhere"        # same effect as no attribute at all
+#   label_de = "Überall sichtbar"
+#   label_en = "Visible everywhere"
 #
 #   [[user_attr.options]]
 #   value    = "HideExternally"        # twenty-search's Ldap-External filter

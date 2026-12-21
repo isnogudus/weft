@@ -160,7 +160,7 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		attrs = append(attrs, userAttrDTO{
-			Attr: a.Attr, LabelDE: a.Label("de"), LabelEN: a.Label("en"), Required: a.Required, Options: opts,
+			Attr: a.Attr, LabelDE: a.Label("de"), LabelEN: a.Label("en"), Required: a.Required, Default: a.Default, Options: opts,
 		})
 	}
 	testMailDomain := ""

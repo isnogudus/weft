@@ -389,7 +389,7 @@ examples do for the `[[user_attr]]` tables).
 | `mail_attr` | `mail` | — | attribute holding the primary address |
 | `mail_alias_attr` | *(empty)* | — | attribute for aliases; empty = extra `mail_attr` values |
 | **Extra user attributes** | | | |
-| `[[user_attr]]` | — | — | table per attribute: `attr`, `label_de`, `label_en`, `required`, optional `[[user_attr.options]]` (`value`, `label_de`, `label_en`) for a fixed value set |
+| `[[user_attr]]` | — | — | table per attribute: `attr`, `label_de`, `label_en`, `required`, optional `[[user_attr.options]]` (`value`, `label_de`, `label_en`) for a fixed value set, optional `default` naming the option shown for entries without the attribute |
 | `user_extra_classes` | — | — | auxiliary objectClasses needed by those attributes |
 | `enable_test_user_generator` | `false` | `WEFT_TEST_USER_GENERATOR` | offer synthetic test users in the import wizard, and a "fill in test data" button for a single new user |
 | `test_user_mail_domain` | *(empty)* | `WEFT_TEST_USER_MAIL_DOMAIN` | parent of the test users' mail domains, one per German state: `anna.mueller@bayern.<domain>`; empty = no mail address |

@@ -400,6 +400,7 @@ type userAttrDTO struct {
 	LabelDE  string              `json:"labelDe"`
 	LabelEN  string              `json:"labelEn"`
 	Required bool                `json:"required"`
+	Default  string              `json:"default,omitempty"`
 	Options  []userAttrOptionDTO `json:"options,omitempty"`
 }
 

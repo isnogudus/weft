@@ -124,6 +124,28 @@ func TestValidateUserAttrOptions(t *testing.T) {
 	}
 }
 
+func TestValidateUserAttrDefault(t *testing.T) {
+	opts := []UserAttrOption{{Value: "ShowEverywhere"}, {Value: "HideExternally"}}
+
+	c := validBase()
+	c.UserAttrs = []UserAttr{{Attr: "destinationIndicator", Default: "ShowEverywhere", Options: opts}}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("default naming a configured option rejected: %v", err)
+	}
+
+	c = validBase()
+	c.UserAttrs = []UserAttr{{Attr: "destinationIndicator", Default: "HideCompletely", Options: opts}}
+	if err := c.Validate(); err == nil {
+		t.Fatal("default outside the options should be rejected")
+	}
+
+	c = validBase()
+	c.UserAttrs = []UserAttr{{Attr: "title", Default: "x"}}
+	if err := c.Validate(); err == nil {
+		t.Fatal("default without options should be rejected")
+	}
+}
+
 func TestUserAttrOptionLabelAndHasOption(t *testing.T) {
 	a := UserAttr{Attr: "destinationIndicator", Options: []UserAttrOption{
 		{Value: "", LabelDE: "Alle", LabelEN: "All"},
