@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- **Buttons in the user details.** The actions (activation link, lock,
+  rename, edit) share one line, and "Close" has a line of its own below
+  them. The dialog is somewhat wider so that the German labels fit; on a
+  narrow screen the actions wrap instead of running out of the dialog.
+
 ## [0.10.0] - 2026-12-21
 
 Upgrading from 0.9: **the configuration file has a new format, and weft no
