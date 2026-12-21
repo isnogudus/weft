@@ -194,7 +194,7 @@ const unverifiedPWMsg = "password written but not confirmed (directory error) --
 func (s *Server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFromCtx(r.Context())
 	if sess.isAdmin && !s.cfg.AdminCanChangeOwnPassword {
-		writeError(w, http.StatusForbidden, "the admin password cannot be changed in weft (admin_can_change_own_password = false)")
+		writeError(w, http.StatusForbidden, "the admin password cannot be changed in weft (no admin password change)")
 		return
 	}
 	var req passwordReq
@@ -224,7 +224,7 @@ func (s *Server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request)
 	check.Close()
 
 	s.withConn(w, r, func(c directory.Conn) {
-		// The admin's uid is only the login name; its entry is admin_dn, not
+		// The admin's uid is only the login name; its entry is admin dn, not
 		// UserDN(uid). A synthetic rootdn has no entry at all -- its password
 		// lives in the server's configuration and cannot be changed here.
 		var err error

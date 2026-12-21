@@ -72,7 +72,7 @@ func CurrentLevel() Level { return Level(current.Load()) }
 // that only exists to produce a log line.
 func Enabled(l Level) bool { return l >= CurrentLevel() }
 
-// Debugf logs one LDAP/internal detail line, off unless log_level = "debug".
+// Debugf logs one LDAP/internal detail line, off unless the log level is "debug".
 func Debugf(format string, args ...any) { emit(LevelDebug, prefixDebug, format, args) }
 
 // Infof logs a lifecycle event or a served request.

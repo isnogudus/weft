@@ -41,15 +41,15 @@ data:
   {{- range $k, $v := $w.extraEnv }}
   {{ $k }}: {{ $v | toString | quote }}
   {{- end }}
-{{- with $w.configToml }}
+{{- with $w.config }}
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "weft.fullname" $ }}-toml
+  name: {{ include "weft.fullname" $ }}-conf
   labels:
     {{- include "weft.labels" $ | nindent 4 }}
 data:
-  weft.toml: |
+  weft.conf: |
     {{- . | nindent 4 }}
 {{- end }}

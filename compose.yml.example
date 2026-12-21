@@ -5,9 +5,9 @@
 #   cp compose.yml.example compose.yaml
 #
 # 1) Point weft at LDAP infrastructure you already run (the default `weft`
-#    service, no profile needed). Configure ./weft.toml with your real
+#    service, no profile needed). Configure ./weft.conf with your real
 #    ldap_url, base_dn, admin_dn and directory flavor (see
-#    weft.toml.example) -- it's already gitignored, so your real settings
+#    weft.conf.example) -- it's already gitignored, so your real settings
 #    never land in the repo. Then:
 #
 #      docker compose up --build weft
@@ -18,7 +18,7 @@
 #    project directory by default unless that project sets `name:` itself).
 #    Once weft shares that network, it reaches your LDAP server by its
 #    compose service name (e.g. ldap_url = "ldap://openldap:389" in
-#    ./weft.toml) via Docker's built-in DNS -- no depends_on needed (Compose
+#    ./weft.conf) via Docker's built-in DNS -- no depends_on needed (Compose
 #    can't depend_on a service from another project anyway) and none wanted:
 #    weft dials LDAP lazily per request, not at startup, so it doesn't matter
 #    which of the two containers comes up first.
@@ -55,15 +55,24 @@ services:
     # ports:
     #   - "8080:8080"   # uncomment for direct localhost access without a reverse proxy
     volumes:
-      - ./weft.toml:/etc/weft/weft.toml:ro
-    command: ["-config", "/etc/weft/weft.toml"]
+      - ./weft.conf:/etc/weft/weft.conf:ro
+    command: ["-config", "/etc/weft/weft.conf"]
     # Activation links (users activate their account through a one-time link
-    # instead of being handed a password) need a key. Set activation_secret in
-    # ./weft.toml, or keep it out of the file and pass it from the environment
-    # (e.g. an .env file next to compose.yaml, which is gitignored too):
+    # instead of being handed a password) need a key. Pass it from the environment
+    # (e.g. an .env file next to compose.yaml, which is gitignored too) rather
+    # than in ./weft.conf: a configuration file that holds the secret must be
+    # owned by root or the container's user and closed to others, which a
+    # bind mount rarely is.
     #   openssl rand -base64 32
     # environment:
     #   WEFT_ACTIVATION_SECRET: ${WEFT_ACTIVATION_SECRET:?generate one first}
+    # Or keep it out of the environment too, as a Compose secret: a raw file
+    # that holds nothing but the value, declared under a top-level "secrets:"
+    # key (weft_activation: { file: ./weft_activation.secret }).
+    # environment:
+    #   WEFT_ACTIVATION_SECRET_FILE: /run/secrets/weft_activation
+    # secrets:
+    #   - weft_activation
     # The image ships a HEALTHCHECK against /api/healthz (200 while LDAP is
     # reachable, 503 otherwise), so `docker compose ps` shows healthy/unhealthy
     # without extra configuration here.
@@ -104,8 +113,8 @@ services:
         condition: service_healthy
     ports:
       - "8080:8080"
-    # Core settings via env; the mounted TOML adds what env cannot express
-    # (the [[user_attr]] tables). Env has precedence over the file.
+    # Core settings via env; the mounted weft.conf adds what env cannot express
+    # (the attribute statements). Env has precedence over the file.
     environment:
       WEFT_DIRECTORY: openldap
       WEFT_LDAP_URL: ldap://openldap:389
@@ -118,8 +127,8 @@ services:
       # reuse it; generate your own with `openssl rand -base64 32`.
       WEFT_ACTIVATION_SECRET: "demo-only-activation-secret-do-not-reuse"
     volumes:
-      - ./contrib/docker/weft.toml:/etc/weft/weft.toml:ro
-    command: ["-config", "/etc/weft/weft.toml"]
+      - ./contrib/docker/weft.conf:/etc/weft/weft.conf:ro
+    command: ["-config", "/etc/weft/weft.conf"]
 
   # --- 3) In-memory dev directory (opt-in via --profile dev) ---
   weft-dev:

@@ -73,9 +73,10 @@ weft:
   #   WEFT_ADMIN_CAN_CHANGE_OWN_PASSWORD: "false"
   #   WEFT_SESSION_TIMEOUT: 15m
   extraEnv: {}
-  # Optional weft.toml for options without an environment variable, such as
-  # the [[user_attr]] tables. Environment variables take precedence.
-  configToml: ""
+  # Optional weft.conf for options without an environment variable, such as
+  # the attribute statements. Environment variables take precedence. Do not
+  # put the activation secret here; use activation.secretName above.
+  config: ""
   # Extra command-line arguments for weft.
   extraArgs: []
 

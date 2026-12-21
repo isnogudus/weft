@@ -147,8 +147,8 @@ func TestNonAdminIsSelfServiceOnly(t *testing.T) {
 	}
 }
 
-// The admin's own password is written to admin_dn, not to UserDN(admin_uid):
-// with admin_dn pointing at a real entry outside ou=people, the latter does not
+// The admin's own password is written to admin dn, not to UserDN(admin uid):
+// with admin dn pointing at a real entry outside ou=people, the latter does not
 // exist and the change used to fail with "not found".
 func TestAdminChangesOwnPassword(t *testing.T) {
 	ts := testServer(t)
@@ -165,7 +165,7 @@ func TestAdminChangesOwnPassword(t *testing.T) {
 	}
 }
 
-// When admin_dn is the server's rootdn, its password is rootpw/olcRootPW and
+// When admin dn is the server's rootdn, its password is rootpw/olcRootPW and
 // weft cannot change it -- whether or not the rootdn also exists as an entry.
 // The change must be refused, and the old password must keep working.
 func TestAdminRootDNPasswordIsRefused(t *testing.T) {
@@ -287,7 +287,7 @@ func TestLoginRateLimit(t *testing.T) {
 	}
 }
 
-// TestLoginRateLimitIgnoresSpoofedHeaders: without trusted_proxies, a fresh
+// TestLoginRateLimitIgnoresSpoofedHeaders: without trusted proxies, a fresh
 // forwarding header per request must not buy a fresh rate-limit bucket.
 func TestLoginRateLimitIgnoresSpoofedHeaders(t *testing.T) {
 	ts := testServer(t)

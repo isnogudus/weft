@@ -22,7 +22,7 @@ import (
 // directory is the only store:
 //
 //	token        = <exp> "." <rand>      exp: Unix seconds, rand: 32 random letters and digits
-//	bindpw       = base64url(HMAC-SHA256(activation_secret, uid "." token))
+//	bindpw       = base64url(HMAC-SHA256(activation secret, uid "." token))
 //	userPassword = {CRYPT} bcrypt(bindpw)
 //
 // The link carries the token only. Whoever holds it cannot bind anywhere --
@@ -38,7 +38,7 @@ import (
 // to derive, and nobody else can.
 
 var (
-	// ErrActivationDisabled is returned when no activation_secret is configured.
+	// ErrActivationDisabled is returned when no activation secret is configured.
 	ErrActivationDisabled = errors.New("activation links are disabled")
 	// ErrActivationInvalid covers everything that makes a link unusable short
 	// of expiry -- malformed, tampered with, already redeemed, superseded,
@@ -155,7 +155,7 @@ func (s *Service) newActivation(uid string) (*Activation, string, error) {
 	if err := validName(s.cfg.UserIDAttr, uid); err != nil {
 		return nil, "", err
 	}
-	// The admin uid logs in as admin_dn; a link must not become a way to that.
+	// The admin uid logs in as admin dn; a link must not become a way to that.
 	if s.cfg.IsAdminUID(uid) {
 		return nil, "", fmt.Errorf("activation links are not available for the admin uid %q", uid)
 	}
@@ -186,7 +186,7 @@ func (s *Service) IssueActivation(ctx context.Context, c directory.Conn, uid str
 // RenameUser changes a user's uid. An outstanding activation link does not
 // survive that: the uid is part of what the link's bind password is derived
 // from, so afterwards the link fits neither name. Where the directory records
-// pending activations (activation_marker_attr), RenameUser sees that and issues
+// pending activations (activation marker attribute), RenameUser sees that and issues
 // a new link for the new uid, which the caller must hand on. A nil Activation
 // means there was no link to replace -- or, without the marker, none weft could
 // know of.
@@ -198,7 +198,7 @@ func (s *Service) RenameUser(ctx context.Context, c directory.Conn, oldUID, newU
 	if err := validName(s.cfg.UserIDAttr, newUID); err != nil {
 		return nil, err
 	}
-	// The admin logs in by uid, and admin_dn names the entry that login binds
+	// The admin logs in by uid, and admin dn names the entry that login binds
 	// as. Renaming that entry leaves the admin without one; renaming another
 	// user onto the admin uid creates an account nobody can log in to, since
 	// that name always means the admin.

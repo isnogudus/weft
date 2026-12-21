@@ -23,7 +23,7 @@
   let fileName = $state('')
 
   // file step: choose between uploading a file and generating synthetic test
-  // users (only offered when config.enable_test_user_generator is set).
+  // users (only offered when config.test users is set).
   let entryMode = $state('file') // file | generate
   let genGivenName = $state('')
   let genSurname = $state('')

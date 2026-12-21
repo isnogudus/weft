@@ -243,7 +243,7 @@ func TestIssueActivationNeedsWriteAccess(t *testing.T) {
 }
 
 func TestActivationDisabled(t *testing.T) {
-	s, c := setup(t) // no activation_secret
+	s, c := setup(t) // no activation secret
 	ctx := context.Background()
 	f := fake.New("rootpw", idalloc.Range{Min: 1, Max: 2}, idalloc.Range{Min: 1, Max: 2})
 

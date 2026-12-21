@@ -331,7 +331,7 @@ func (s *Service) withExtraDefaults(in map[string]string) map[string]string {
 }
 
 // normalizeExtra validates the extra-attribute values against the configured
-// [[user_attr]] definitions: unknown keys are rejected, required attributes
+// attribute statements: unknown keys are rejected, required attributes
 // must be present, values are trimmed and checked for control characters.
 // Empty values are dropped (the directory layer clears the attribute).
 func (s *Service) normalizeExtra(in map[string]string) (map[string]string, error) {

@@ -6,7 +6,7 @@
 
 A small, opinionated web UI to administer users and groups in an **existing,
 external LDAP server** — OpenBSD [`ldapd(8)`](https://man.openbsd.org/ldapd.8)
-(the original target) or **OpenLDAP** (`directory = "openldap"`).
+(the original target) or **OpenLDAP** (`type openldap`).
 weft does *not* embed a directory; it is a thin, single-binary admin front-end
 that authenticates **through the LDAP itself** (passthrough bind).
 
@@ -17,7 +17,7 @@ identifiers and API are English.
 
 - **Single static binary.** The Svelte SPA is built and embedded via `embed.FS`;
   there is no Node runtime at runtime. Cross-compiles cleanly to `openbsd/amd64`.
-- **Minimal config.** At its core just `ldap_url` + `base_dn` + a TLS mode.
+- **Minimal config.** At its core just the directory URL + the base DN + a TLS mode.
 - **No service account.** Every session re-binds as the logged-in user; the
   directory's own ACLs do the enforcing.
 - **Opinionated structure.** `ou=people` (RDN `uid`), `ou=groups` (posixGroup
@@ -28,12 +28,12 @@ identifiers and API are English.
   and sorts the full (search-)filtered result set server-side and pages it
   from there; a persistent "N users total" count stays visible independent of
   the current search or page.
-- **Activation links.** With `activation_secret` set, a new user gets no
+- **Activation links.** With the activation secret set, a new user gets no
   password from the admin but a one-time link: opening it generates the
   password and shows it to the user once. The link cannot be used to log in
   anywhere, the admin never learns the password, and weft still keeps no
   state and no service account — see [Activation links](#activation-links).
-  With `activation_marker_attr` the user list shows who has not activated
+  With `marker attribute` the user list shows who has not activated
   yet, and accounts whose link ran out can be given new links or deleted in
   one go.
 - **Account lock.** An account can be locked and unlocked again: locked, it
@@ -42,20 +42,20 @@ identifiers and API are English.
 - **Bulk import.** Upload a CSV, Excel (.xlsx) or Apple Numbers user list, map
   its columns, review/edit every row in the browser, then create the users.
   Files are parsed client-side. Rows without a password get an activation link
-  (or, without `activation_secret`, a generated password — see
+  (or, without the activation secret, a generated password — see
   [Security](#security)); links and passwords are offered once as a CSV
   download (never stored). An
-  optional test-user generator (`enable_test_user_generator`, off by default)
+  optional test-user generator (`test users`, off by default)
   adds a second entry point that creates a block of synthetic users instead of
   reading a file, optionally with one uniform password for the whole batch —
   for load-testing/demo data. Generated rows may share a mail address (several
   test logins for one real developer/tester); the reviewer only treats a
   duplicate mail as an error for actual file imports. The same switch adds a
   "fill in test data" button to the dialog for a single new user. With
-  `test_user_mail_domain` test users get a mail address in the test domain
+  `test users { mail domain … }` test users get a mail address in the test domain
   of their state (`anna.mueller@bayern.<domain>`), so those domains have to
   exist if the mail is meant to arrive.
-- **Configurable attributes.** `[[user_attr]]` entries in `weft.toml` add
+- **Configurable attributes.** `attribute` statements in `weft.conf` add
   further single-valued attributes (telephoneNumber, ou, st, …) to the forms,
   the API and the import — e.g. everything a Matrix user-directory sync reads.
 - **Process sandboxing.** After reading its files, when started as root weft
@@ -63,7 +63,7 @@ identifiers and API are English.
   on OpenBSD it additionally applies `pledge(2)`/`unveil(2)`.
 - **Operable.** `GET /api/healthz` answers `200`/`503` depending on whether the
   directory is reachable (the Docker image has a matching `HEALTHCHECK`), and
-  `log_level` turns the access log off (`warn`) or adds a line per LDAP
+  `log level` turns the access log off (`warn`) or adds a line per LDAP
   operation (`debug`) when a directory problem needs diagnosing.
 
 ## Authorization model (read this)
@@ -73,21 +73,21 @@ ldapd's ACLs **cannot express group membership** — a rule's subject is only
 ldapd can enforce honestly:
 
 - **Admin = the ldapd `rootdn`.** You log in by typing the admin uid
-  (`admin_uid`, default `admin`); the session then binds as the admin DN, which
-  must equal ldapd's `rootdn`. The bind DN is `admin_dn` if set, otherwise the
+  (`admin uid`, default `admin`); the session then binds as the admin DN, which
+  must equal ldapd's `rootdn`. The bind DN is `admin dn` if set, otherwise the
   derived `uid=<admin_uid>,ou=people,<base>`. weft **prints the resolved admin
   bind DN at startup** and shows it in the setup wizard so you can match it to
   `rootdn`. The rootdn bypasses ACLs, so it can create/modify everything; it is
   synthetic and need not exist as an entry.
-  "Change password" in the admin session writes `userPassword` on `admin_dn`
-  itself. That works when `admin_dn` is a real entry (on OpenLDAP, e.g. a
+  "Change password" in the admin session writes `userPassword` on `admin dn`
+  itself. That works when `admin dn` is a real entry (on OpenLDAP, e.g. a
   dedicated admin account granted rights via `olcAccess`); a synthetic rootdn's
   password lives in `ldapd.conf` (`rootpw`) or `olcRootPW` and weft says so
   instead of changing it. To hide the option altogether, set
-  `admin_can_change_own_password = false`.
+  `no admin password change`.
 - **Everyone else = self-service only.** They may view their own profile/groups
   and change their own password (`by self` write, restricted to `userPassword`
-  — plus the one attribute named by `activation_marker_attr`, if you use
+  — plus the one attribute named by `marker attribute`, if you use
   [pending activations](#pending-activations)).
 
 weft applies the **same model to OpenLDAP**: one admin DN (the `rootdn`),
@@ -99,9 +99,12 @@ both servers.
 
 Set the flavor and, typically, the rootdn shape:
 
-```toml
-directory = "openldap"
-admin_dn  = "cn=admin,dc=example,dc=org"   # must equal olcRootDN
+```
+directory "ldaps://ldap.example.org:636" {
+	type openldap
+	base "dc=example,dc=org"
+	admin dn "cn=admin,dc=example,dc=org"   # must equal olcRootDN
+}
 ```
 
 Differences from ldapd that weft handles for you:
@@ -173,8 +176,8 @@ without, 1 ms with). In `slapd.conf`, in the section of the database:
 index objectClass,uid,mail,uidNumber eq
 ```
 
-Name the attributes weft is configured with (`user_id_attr`, `mail_attr`,
-`mail_alias_attr`). An index added to an existing database has to be built
+Name the attributes weft is configured with (`naming attribute`, the mail attribute,
+`mail alias attribute`). An index added to an existing database has to be built
 once, with slapd stopped: `slapindex -f /path/to/slapd.conf uid mail
 uidNumber`, run as the user slapd runs as.
 
@@ -262,7 +265,7 @@ Some directories (notably Matrix/Synapse LDAP setups, where
 [matrix-synapse-ldap3](https://github.com/matrix-org/matrix-synapse-ldap3)'s
 `attributes.uid` config key commonly maps to `cn`) name user entries
 `cn=<value>,ou=people,<base>` instead of `uid=<value>,...`. Set
-`user_id_attr = "cn"` in `weft.toml` and weft uses `cn` as the RDN, login name,
+`naming attribute cn` in the directory block of `weft.conf` and weft uses `cn` as the RDN, login name,
 and `memberUid` value everywhere instead of `uid`.
 
 The identifier keeps the same strict charset regardless of which attribute
@@ -273,7 +276,7 @@ a full display name ("Jane Doe") — `givenName`/`sn`/`displayName` remain free
 text for that. Because LDAP requires an entry's RDN value to be one of its own
 attribute's values, `cn` can't independently hold a different display string
 in this mode: weft's user form has no separate "cn" field when
-`user_id_attr = "cn"`, and the API forces `cn` to equal the identifier on
+`naming attribute cn`, and the API forces `cn` to equal the identifier on
 write regardless of what's submitted.
 
 ## Verified ldapd facts
@@ -343,93 +346,160 @@ doas install -o root -g bin -m 0555 /tmp/weft /usr/local/bin/weft
 
 ## Configure & run
 
-Copy [`weft.toml.example`](weft.toml.example) to `weft.toml` and edit. Then:
+Copy [`weft.conf.example`](weft.conf.example) to `weft.conf` and edit. Then:
 
 ```sh
-./weft -config weft.toml
+./weft -n -config weft.conf     # check the file, start nothing
+./weft -config weft.conf
 ```
 
-Config precedence: defaults < TOML file < `WEFT_*` env vars < flags. Flags:
-`-config`, `-listen`, `-insecure` (skip LDAP TLS certificate verification —
-prefer `ca_cert_file`), `-log-level`, `-dev`, `-dev-rootpw`, `-version`.
+`weft.conf` is written like the configuration of an OpenBSD daemon
+(`httpd.conf`, `relayd.conf`): one statement per line, braces for blocks and
+lists, `#` for comments. The minimal file is
+
+```
+directory "ldaps://ldap.example.org:636" {
+	base "dc=example,dc=org"
+}
+```
+
+- Values with spaces or special characters go in double quotes; plain words
+  need none.
+- `name = "value"` at top level defines a macro, used as `$name`.
+- `include "file"` reads another file at that point; a relative path is
+  relative to the including file.
+- A switch is on when it is written and off with `no` in front:
+  `cookie secure`, `no cookie secure`.
+- Durations take units: `30m`, `12h`, `7d`, `1h30m`.
+- weft reports every error of a file in one run, as `file:line: message`,
+  and warns about macros that are defined but never used.
+
+The parser is [obsdconf](https://github.com/isnogudus/obsdconf).
+
+Config precedence: defaults < `weft.conf` < `WEFT_*` env vars < flags. Flags:
+`-config`, `-n` (check the configuration and exit), `-genkey` /
+`-genkey-raw` (print a new activation secret and exit), `-listen`, `-insecure`
+(skip LDAP TLS certificate verification — prefer `ca file`), `-log-level`,
+`-dev`, `-dev-rootpw`, `-version`.
 
 ### Options
 
 Everything weft reads, with its built-in default. Options with no env variable
-are file-only — mount a TOML and pass `-config` (that is what the Docker
-examples do for the `[[user_attr]]` tables).
+are file-only — mount a `weft.conf` and pass `-config` (that is what the
+Docker examples do for the `attribute` statements).
 
-| Option | Default | Env / flag | What it does |
+| Statement | Default | Env / flag | What it does |
 |---|---|---|---|
-| **Core** | | | |
-| `ldap_url` | — (required) | `WEFT_LDAP_URL` | `ldaps://`, `ldap://` or `ldapi:///path/to/socket` |
-| `base_dn` | — (required) | `WEFT_BASE_DN` | namespace suffix, e.g. `dc=example,dc=org` |
-| `directory` | `ldapd` | `WEFT_DIRECTORY` | server flavor: `ldapd` or `openldap` |
-| `user_id_attr` | `uid` | `WEFT_USER_ID_ATTR` | naming attribute for users: `uid` or `cn` |
-| **Transport security to the LDAP server** | | | |
-| `tls_mode` | `ldaps` | `WEFT_TLS_MODE` | `ldaps`, `starttls` or `plain`; ignored for `ldapi://` |
-| `ca_cert_file` | system trust store | `WEFT_CA_CERT_FILE` | CA that signed the LDAP server certificate |
-| `insecure_skip_verify` | `false` | `WEFT_INSECURE_SKIP_VERIFY`, `-insecure` | accept any LDAP certificate (warns at startup) |
-| `allow_plain_bind` | `false` | `WEFT_ALLOW_PLAIN_BIND` | required opt-in for `tls_mode = "plain"` |
-| **Admin identity** | | | |
-| `admin_uid` | `admin` | `WEFT_ADMIN_UID` | the login name that means "admin" |
-| `admin_dn` | `<user_id_attr>=<admin_uid>,ou=<people_ou>,<base_dn>` | `WEFT_ADMIN_DN` | the bind DN — must equal the server's rootdn |
-| `allow_admin` | `true` | `WEFT_ALLOW_ADMIN` | `false` = self-service only, no admin login, no wizard |
-| `admin_can_change_own_password` | `true` | `WEFT_ADMIN_CAN_CHANGE_OWN_PASSWORD` | `false` = no "change password" in the admin session (e.g. when the admin is the rootdn) |
-| **Directory layout** | | | |
-| `people_ou` | `people` | — | OU holding user entries |
-| `groups_ou` | `groups` | — | OU holding group entries |
-| `primary_group` | `users` | — | default primary group created by the wizard |
-| **POSIX defaults** | | | |
-| `uid_min` / `uid_max` | `10000` / `59999` | — | allocation range for `uidNumber` |
-| `gid_min` / `gid_max` | `10000` / `59999` | — | allocation range for `gidNumber` |
-| `home_template` | `/home/{uid}` | — | `{uid}` is replaced by the login name |
-| `default_shell` | `/bin/ksh` | — | `loginShell` for new POSIX profiles |
-| **Mail** | | | |
-| `mail_attr` | `mail` | — | attribute holding the primary address |
-| `mail_alias_attr` | *(empty)* | — | attribute for aliases; empty = extra `mail_attr` values |
+| **`directory URL { … }`** | | | |
+| `directory "URL"` | — (required) | `WEFT_LDAP_URL` | `ldaps://`, `ldap://` or `ldapi:///path/to/socket`; the URL may be left out (`directory { … }`) when it comes from the environment |
+| `base "DN"` | — (required) | `WEFT_BASE_DN` | namespace suffix, e.g. `dc=example,dc=org` |
+| `type ldapd\|openldap` | `ldapd` | `WEFT_DIRECTORY` | server flavor |
+| `naming attribute uid\|cn` | `uid` | `WEFT_USER_ID_ATTR` | naming attribute for users |
+| `tls ldaps\|starttls\|plain` | `ldaps` | `WEFT_TLS_MODE` | transport security to the LDAP server; ignored for `ldapi://` |
+| `ca file "PATH"` | system trust store | `WEFT_CA_CERT_FILE` | CA that signed the LDAP server certificate |
+| `no tls verify` | verify | `WEFT_INSECURE_SKIP_VERIFY`, `-insecure` | accept any LDAP certificate (warns at startup) |
+| `plain bind` | off | `WEFT_ALLOW_PLAIN_BIND` | required opt-in for `tls plain` |
+| `admin uid "NAME"` | `admin` | `WEFT_ADMIN_UID` | the login name that means "admin" |
+| `admin dn "DN"` | `<naming attribute>=<admin uid>,ou=<people ou>,<base>` | `WEFT_ADMIN_DN` | the bind DN — must equal the server's rootdn |
+| `no admin login` | login allowed | `WEFT_ALLOW_ADMIN` | self-service only, no admin login, no wizard |
+| `no admin password change` | offered | `WEFT_ADMIN_CAN_CHANGE_OWN_PASSWORD` | no "change password" in the admin session (e.g. when the admin is the rootdn) |
+| `people ou "NAME"` | `people` | — | OU holding user entries |
+| `groups ou "NAME"` | `groups` | — | OU holding group entries |
+| `primary group "NAME"` | `users` | — | default primary group created by the wizard |
+| `uid range MIN MAX` | `10000 59999` | — | allocation range for `uidNumber` |
+| `gid range MIN MAX` | `10000 59999` | — | allocation range for `gidNumber` |
+| `home "TEMPLATE"` | `/home/{uid}` | — | `{uid}` is replaced by the login name |
+| `shell "PATH"` | `/bin/ksh` | — | `loginShell` for new POSIX profiles |
+| `mail attribute "NAME"` | `mail` | — | attribute holding the primary address |
+| `mail alias attribute "NAME"` | *(none)* | — | attribute for aliases; without it they are extra values of the mail attribute |
+| `extra classes { … }` | — | — | auxiliary objectClasses needed by extra attributes |
 | **Extra user attributes** | | | |
-| `[[user_attr]]` | — | — | table per attribute: `attr`, `label_de`, `label_en`, `required`, optional `[[user_attr.options]]` (`value`, `label_de`, `label_en`) for a fixed value set, optional `default` naming the option written to new entries and shown for existing entries without the attribute |
-| `user_extra_classes` | — | — | auxiliary objectClasses needed by those attributes |
-| `enable_test_user_generator` | `false` | `WEFT_TEST_USER_GENERATOR` | offer synthetic test users in the import wizard, and a "fill in test data" button for a single new user |
-| `test_user_mail_domain` | *(empty)* | `WEFT_TEST_USER_MAIL_DOMAIN` | parent of the test users' mail domains, one per German state: `anna.mueller@bayern.<domain>`; empty = no mail address |
-| **Passwords** | | | |
-| `bcrypt_cost` | `12` | `WEFT_BCRYPT_COST` | cost of the `{CRYPT}$2b$` hash weft writes |
-| `max_password_length` | `72` | — | bcrypt truncates beyond 72 bytes |
-| **Activation links** | | | |
-| `activation_secret` | *(empty = off)* | `WEFT_ACTIVATION_SECRET` | HMAC key for [activation links](#activation-links), at least 32 characters; changing it invalidates every link not yet redeemed and hides the recorded activation times |
-| `activation_link_ttl` | `168h` | `WEFT_ACTIVATION_LINK_TTL` | how long a link stays redeemable after it was issued |
-| `activation_marker_attr` | *(empty = off)* | `WEFT_ACTIVATION_MARKER_ATTR` | LDAP attribute in which weft notes an outstanding link, so the user list can show [who has not activated yet](#pending-activations); needs a `by self` write rule for that attribute |
+| `attribute NAME …` | — | — | one statement per attribute. On one line: `label de "…" en "…"`, `required`, `default VALUE`. In a block additionally `option VALUE [label de "…" en "…"]` for a fixed value set; `default` then names the option written to new entries and shown for existing entries without the attribute, and `option ""` clears the attribute |
+| `test users` | off | `WEFT_TEST_USER_GENERATOR` | offer synthetic test users in the import wizard, and a "fill in test data" button for a single new user |
+| `test users { mail domain "DOMAIN" }` | *(none)* | `WEFT_TEST_USER_MAIL_DOMAIN` | parent of the test users' mail domains, one per German state: `anna.mueller@bayern.<domain>`; without it no mail address |
+| **`password { … }`** | | | |
+| `bcrypt cost N` | `12` | `WEFT_BCRYPT_COST` | cost of the `{CRYPT}$2b$` hash weft writes |
+| `max length N` | `72` | — | bcrypt truncates beyond 72 bytes |
+| **`activation { … }`** | | | |
+| `secret "KEY"` | *(none = off)* | `WEFT_ACTIVATION_SECRET`, `WEFT_ACTIVATION_SECRET_FILE` | HMAC key for [activation links](#activation-links), at least 32 characters; a file holding it must be private (see there); changing it invalidates every link not yet redeemed and hides the recorded activation times |
+| `link ttl DURATION` | `7d` | `WEFT_ACTIVATION_LINK_TTL` | how long a link stays redeemable after it was issued |
+| `marker attribute NAME` | *(none = off)* | `WEFT_ACTIVATION_MARKER_ATTR` | LDAP attribute in which weft notes an outstanding link, so the user list can show [who has not activated yet](#pending-activations); needs a `by self` write rule for that attribute |
 | **Sandbox (Unix; no-op elsewhere)** | | | |
-| `sandbox` | `true` | `WEFT_SANDBOX` | master switch for pledge/unveil + privsep confinement |
-| `chroot` | `/var/empty` | `WEFT_CHROOT` | worker chroot when started as root; empty disables |
-| `user` / `group` | `_weft` / *(user's primary)* | `WEFT_USER` / `WEFT_GROUP` | identity the worker drops to |
+| `no sandbox` | sandboxed | `WEFT_SANDBOX` | master switch for pledge/unveil + privsep confinement |
+| `chroot "DIR"` / `no chroot` | `/var/empty` | `WEFT_CHROOT` | worker chroot when started as root |
+| `user "NAME"` / `no user` | `_weft` | `WEFT_USER` | user the worker drops to; `no user` keeps the uid |
+| `group "NAME"` | *(user's primary)* | `WEFT_GROUP` | group the worker drops to |
 | **Logging** | | | |
-| `log` | `stderr` | `WEFT_LOG` | destination: `stderr` or `syslog` |
-| `log_level` | `info` | `WEFT_LOG_LEVEL`, `-log-level` | `debug`, `info`, `warn` or `error` |
-| `syslog_tag` | `weft` | `WEFT_SYSLOG_TAG` | program tag, facility `LOG_DAEMON` |
+| `log to stderr\|syslog [tag "TAG"]` | `stderr`, tag `weft` | `WEFT_LOG`, `WEFT_SYSLOG_TAG` | destination; the tag is the syslog program tag, facility `LOG_DAEMON` |
+| `log level LEVEL` | `info` | `WEFT_LOG_LEVEL`, `-log-level` | `debug`, `info`, `warn` or `error` |
 | **HTTP server** | | | |
-| `listen_addr` | `127.0.0.1:8080` | `WEFT_LISTEN_ADDR`, `-listen` | address weft serves on |
-| `tls_cert_file` / `tls_key_file` | — | `WEFT_TLS_CERT_FILE` / `WEFT_TLS_KEY_FILE` | serve HTTPS directly instead of behind a proxy |
-| `session_timeout` | `30m` | `WEFT_SESSION_TIMEOUT` | idle expiry, sliding; drives the SPA's auto-logout |
-| `cookie_secure` | `true` | `WEFT_COOKIE_SECURE` | `false` only for local plain-HTTP dev |
-| `trusted_proxies` | *(empty)* | `WEFT_TRUSTED_PROXIES` (comma-separated) | CIDRs or IPs of reverse proxies whose `X-Forwarded-For` is believed for the login and activation rate limits; empty = ignore the header |
+| `listen on ADDRESS [port N]` | `127.0.0.1 port 8080` | `WEFT_LISTEN_ADDR`, `-listen` | address weft serves on; `*` is every address |
+| `tls certificate "FILE"` / `tls key "FILE"` | — | `WEFT_TLS_CERT_FILE` / `WEFT_TLS_KEY_FILE` | serve HTTPS directly instead of behind a proxy |
+| `session timeout DURATION` | `30m` | `WEFT_SESSION_TIMEOUT` | idle expiry, sliding; drives the SPA's auto-logout |
+| `no cookie secure` | secure | `WEFT_COOKIE_SECURE` | only for local plain-HTTP dev |
+| `trusted proxies { … }` | *(none)* | `WEFT_TRUSTED_PROXIES` (comma-separated) | networks or addresses of reverse proxies whose `X-Forwarded-For` is believed for the login and activation rate limits; without it the header is ignored |
+
+The environment variables keep the names and value formats they had before
+(`WEFT_SESSION_TIMEOUT=30m`, `WEFT_COOKIE_SECURE=false`).
+
+### Migrating from weft.toml
+
+Up to 0.9 the configuration was a TOML file. weft no longer reads it and
+refuses a `-config` path ending in `.toml`; rewrite the file as `weft.conf`.
+Environment variables and flags are unchanged.
+
+| weft.toml | weft.conf |
+|---|---|
+| `ldap_url = "ldaps://h:636"`, `base_dn = "dc=…"` | `directory "ldaps://h:636" { base "dc=…" }` |
+| `directory = "openldap"` | `type openldap` *(in the directory block, as are the following)* |
+| `user_id_attr = "cn"` | `naming attribute cn` |
+| `tls_mode = "starttls"` | `tls starttls` |
+| `ca_cert_file = "/p"` | `ca file "/p"` |
+| `insecure_skip_verify = true` | `no tls verify` |
+| `allow_plain_bind = true` | `plain bind` |
+| `admin_uid = "a"`, `admin_dn = "cn=…"` | `admin uid "a"`, `admin dn "cn=…"` |
+| `allow_admin = false` | `no admin login` |
+| `admin_can_change_own_password = false` | `no admin password change` |
+| `people_ou`, `groups_ou`, `primary_group` | `people ou "…"`, `groups ou "…"`, `primary group "…"` |
+| `uid_min = 10000`, `uid_max = 59999` | `uid range 10000 59999` (likewise `gid range`) |
+| `home_template`, `default_shell` | `home "…"`, `shell "…"` |
+| `mail_attr`, `mail_alias_attr` | `mail attribute "…"`, `mail alias attribute "…"` |
+| `user_extra_classes = ["a", "b"]` | `extra classes { a b }` |
+| `[[user_attr]]` with `attr`, `label_de`, `label_en`, `required`, `default` | `attribute NAME label de "…" en "…" required default VALUE` *(top level)* |
+| `[[user_attr.options]]` with `value`, `label_de`, `label_en` | `option VALUE label de "…" en "…"` inside `attribute NAME { … }` |
+| `enable_test_user_generator = true`, `test_user_mail_domain = "d"` | `test users { mail domain "d" }` |
+| `bcrypt_cost = 12`, `max_password_length = 72` | `password { bcrypt cost 12`, `max length 72 }` |
+| `activation_secret = "…"` | `activation { secret "…" }`, in a private file (see [Activation links](#activation-links)) |
+| `activation_link_ttl = "168h"` | `link ttl 7d` *(in the activation block)* |
+| `activation_marker_attr = "x"` | `marker attribute x` *(in the activation block)* |
+| `sandbox = false` | `no sandbox` |
+| `chroot = ""`, `user = ""` | `no chroot`, `no user` |
+| `log = "syslog"`, `syslog_tag = "t"` | `log to syslog tag "t"` |
+| `log_level = "debug"` | `log level debug` |
+| `listen_addr = "127.0.0.1:8080"` | `listen on 127.0.0.1 port 8080` |
+| `tls_cert_file`, `tls_key_file` | `tls certificate "…"`, `tls key "…"` |
+| `session_timeout = "30m"` | `session timeout 30m` |
+| `cookie_secure = false` | `no cookie secure` |
+| `trusted_proxies = ["127.0.0.1"]` | `trusted proxies { 127.0.0.1 }` |
+
+The Helm chart's `weft.configToml` value is now `weft.config` and holds a
+`weft.conf`.
 
 `-dev` runs against an in-memory fake directory with no LDAP server at all
 (admin password from `-dev-rootpw`, default `rootpw`); it is for development,
 never for a deployment. Activation links are on in `-dev` with a fixed,
-public key unless `activation_secret` is set, and pending activations are
-marked (in `businessCategory` unless `activation_marker_attr` is set), so the
+public key unless the activation secret is set, and pending activations are
+marked (in `businessCategory` unless `marker attribute` is set), so the
 flow can be tried without any setup.
 
-For a same-host deployment, point `ldap_url` at ldapd's Unix socket —
-`ldap_url = "ldapi:///var/run/ldapi"` (with `listen on "/var/run/ldapi"` in
+For a same-host deployment, point the directory URL at ldapd's Unix socket —
+`directory "ldapi:///var/run/ldapi" { … }` (with `listen on "/var/run/ldapi"` in
 `ldapd.conf`). With an `ldapi://` url the connection is local and secured by
-filesystem permissions, so `tls_mode`, `ca_cert_file`, `insecure_skip_verify`
-and `allow_plain_bind` are all ignored — no TLS or certificates needed.
+filesystem permissions, so `tls`, `ca file`, `no tls verify`
+and `plain bind` are all ignored — no TLS or certificates needed.
 
 At startup weft logs the LDAP server URL, the resolved admin bind DN, and (when
-enabled) warnings for `insecure_skip_verify` / `tls_mode=plain` (suppressed for
+enabled) warnings for `no tls verify` / `tls plain` (suppressed for
 `ldapi://`). Every HTTP
 request is logged as `METHOD /path -> status (duration)` (never bodies or
 credentials); unknown `/api` paths return a JSON `{"error":"unbekannter
@@ -449,13 +519,13 @@ weft never reads the directory anonymously: before login it only checks that
 the server accepts a connection. (Up to 0.2.0 the wizard probed `ou=people`
 anonymously, which made servers that deny anonymous access — the ACLs
 recommended above among them — look permanently unprovisioned, so the wizard
-ran again after every successful bootstrap.) Note that `allow_admin = false`
+ran again after every successful bootstrap.) Note that `no admin login`
 therefore also disables the wizard; provision such a directory before turning
 admin login off.
 
 The admin bind DN that weft uses (logged at startup, shown in the wizard) must
 equal ldapd's `rootdn`. If your `rootdn` is not `uid=<admin_uid>,ou=people,<base>`,
-set `admin_dn` in `weft.toml` to match it exactly.
+set `admin dn` in `weft.conf` to match it exactly.
 
 ### Local development
 
@@ -470,13 +540,13 @@ In `-dev` mode the admin is `admin` / `rootpw` (override with `-dev-rootpw`).
 
 A multi-stage [`Dockerfile`](Dockerfile) builds the SPA and a static binary
 into a small Alpine image (~15 MB). Configuration enters the container via
-`WEFT_*` environment variables; mount a TOML and pass `-config` for options
-without an env equivalent (e.g. the `[[user_attr]]` tables). Started as root,
+`WEFT_*` environment variables; mount a `weft.conf` and pass `-config` for options
+without an env equivalent (e.g. the `attribute` statements). Started as root,
 the privsep worker chroots to `/var/empty` and drops to `_weft` as usual; run
 the container with a non-root user to skip chroot/privdrop.
 
 [`compose.yml.example`](compose.yml.example) covers three ways to run weft;
-copy it to `compose.yaml` first (that copy is gitignored, like `weft.toml`, so
+copy it to `compose.yaml` first (that copy is gitignored, like `weft.conf`, so
 your real network names never land in the repo):
 
 ```sh
@@ -488,7 +558,7 @@ Profiles only *add* services, so pass the explicit names shown below
 you may not have):
 
 - **Your own LDAP infrastructure** (the default `weft` service, no profile):
-  configure `./weft.toml` with your real `ldap_url`, `base_dn`, `admin_dn` and
+  configure `./weft.conf` with your real directory URL, base DN, admin DN and
   `directory` (it's gitignored, so real settings never land in the repo), then
   `docker compose up --build weft`. The container joins the external
   `frontend`/`matrix` networks declared at the bottom of `compose.yaml` —
@@ -531,18 +601,18 @@ cluster expects:
   restarting weft would not bring LDAP back.
 - **Configuration.** The `weft` block in [`values.yaml`](charts/weft/values.yaml)
   covers the core settings; `weft.extraEnv` takes any further `WEFT_*`
-  variable, `weft.configToml` a `weft.toml` for what has no variable (the
-  `[[user_attr]]` tables), and `weft.caCert` mounts the LDAP server's CA from
+  variable, `weft.config` a `weft.conf` for what has no variable (the
+  `attribute` statements), and `weft.caCert` mounts the LDAP server's CA from
   a Secret or ConfigMap. Config changes roll the pod.
 - **Activation links.** `weft.activation.secretName` names an existing Secret
-  holding the [`activation_secret`](#activation-links) (key `secret` unless
+  holding the [the activation secret](#activation-links) (key `secret` unless
   `weft.activation.key` says otherwise); the chart never takes the key as a
   plain value. Create it once with
   `kubectl create secret generic weft-activation --from-literal=secret="$(openssl rand -base64 32)"`.
   `weft.activation.markerAttr` sets
-  [`activation_marker_attr`](#pending-activations).
+  [`marker attribute`](#pending-activations).
 - **Ingress.** Optional (`ingress.enabled`); terminate TLS there, since
-  `cookie_secure` stays on. Set `weft.trustedProxies` to the Ingress
+  `cookie secure` stays on. Set `weft.trustedProxies` to the Ingress
   controller's pod CIDR (e.g. `["10.244.0.0/16"]`), or the login rate limit
   sees only the controller and all clients share one bucket. Without one, `kubectl port-forward` to the Service
   and open http://localhost:8080/.
@@ -550,7 +620,7 @@ cluster expects:
 ## Activation links
 
 Handing out passwords means somebody other than the user has seen them. With
-`activation_secret` set, weft creates users without one:
+the activation secret set, weft creates users without one:
 
 1. The admin creates the user (or imports a list) and gets an **activation
    link** per user, shown once, to pass on by mail or chat. weft sends nothing
@@ -565,13 +635,68 @@ user, which makes it the answer to a forgotten password and to an expired
 link: the user's current password, or an earlier link, stops working with
 that click.
 
-```toml
-# openssl rand -base64 32
-activation_secret   = "…at least 32 characters…"
-activation_link_ttl = "168h"   # default: 7 days
+```
+# /etc/weft.secrets -- root:_weft, mode 0640
+activation {
+	secret "…output of: openssl rand -base64 32…"
+}
 ```
 
-Without `activation_secret` the feature is off: creating a user requires a
+```
+# /etc/weft.conf
+include "/etc/weft.secrets"
+
+activation {
+	link ttl 7d   # the default
+}
+```
+
+`weft -genkey` writes such a file with a fresh secret, so nothing has to be
+typed:
+
+```sh
+weft -genkey > /etc/weft.secrets
+chown root:_weft /etc/weft.secrets && chmod 0640 /etc/weft.secrets
+```
+
+`weft -genkey-raw` prints only the value, for a Docker or Kubernetes secret
+(`kubectl create secret generic weft-activation --from-literal=secret="$(weft -genkey-raw)"`).
+Both print to standard output and nowhere else; weft never generates a
+secret on its own at start, and never logs one.
+
+The secret is at least 32 characters long and goes in a quoted string. As
+soon as the configuration holds it, weft refuses to start unless every file
+it read — `weft.conf` and whatever it includes — is owned by root or by the
+user weft is started as and is neither group writable nor accessible by
+others (the rule of `check_file_secrecy()` in OpenBSD's daemons). A
+configuration without the secret may stay world readable, which is why the
+secret gets a file of its own.
+
+In a container the secret comes from the environment instead, which is not
+subject to the file check. Either the value itself in
+`WEFT_ACTIVATION_SECRET`, or — to keep it out of the environment — the path
+of a raw file in `WEFT_ACTIVATION_SECRET_FILE`. Such a file holds nothing but
+the value, the way Docker and Kubernetes hand out secrets:
+
+```yaml
+services:
+  weft:
+    environment:
+      WEFT_ACTIVATION_SECRET_FILE: /run/secrets/weft_activation
+    secrets:
+      - weft_activation
+
+secrets:
+  weft_activation:
+    file: ./weft_activation.secret   # openssl rand -base64 32 > weft_activation.secret
+```
+
+weft drops whitespace around the value, such as the final newline, and does
+not check the mode of this file, since the container runtime sets it. A
+missing or empty file keeps weft from starting, and so does setting both
+variables.
+
+Without the activation secret the feature is off: creating a user requires a
 password as before, and the UI does not offer links. The startup log says
 which mode is active.
 
@@ -620,8 +745,10 @@ hold a password hash. So that the user list can show who has not activated
 yet — the first question after importing thirty people — weft can note an
 outstanding link in the user's entry:
 
-```toml
-activation_marker_attr = "businessCategory"
+```
+activation {
+	marker attribute businessCategory
+}
 ```
 
 ```
@@ -647,14 +774,14 @@ someone says the activation did not work. The note stays through later
 password changes and is replaced by a new link.
 
 The last part is a MAC over the uid and the time, keyed from
-`activation_secret`. weft shows an activation time only if it fits, so a
+the activation secret. weft shows an activation time only if it fits, so a
 user — who may write the attribute — can remove the note or put back an
 earlier one of their own, but cannot make up a time or copy someone else's.
 Three things follow from the signature:
 
 - A rename through weft signs the note for the new uid. A rename done
   elsewhere leaves a note that no longer fits, and no time is shown.
-- Changing `activation_secret` makes every existing note unverifiable: the
+- Changing the activation secret makes every existing note unverifiable: the
   activation times disappear from the user details.
 - Several weft instances in front of one directory need the same secret to
   show each other's notes, as they do for the links.
@@ -676,7 +803,7 @@ Pick an attribute that the user entries' object classes allow (with weft's
 `inetOrgPerson` entries e.g. `businessCategory` or `employeeType`), that
 takes more than one value if anything else is stored in it — weft only ever
 touches its own `weft-activation:` / `weft-activated:` value — and that no other service uses or
-displays. It must not be one weft manages itself or a `[[user_attr]]`.
+displays. It must not be one weft manages itself or one configured as an `attribute`.
 
 **The directory needs one more rule**: users must be able to write that
 attribute in their own entry, next to `userPassword`.
@@ -717,7 +844,7 @@ not shown; they keep working.
 ### Operating notes
 
 - **The key is configuration, not state.** Nothing grows, nothing needs a
-  backup. Changing `activation_secret` invalidates every link not yet
+  backup. Changing the activation secret invalidates every link not yet
   redeemed — the one way to kill all open links at once — and touches no
   activated account, whose password does not depend on the key.
 - Several weft instances in front of one directory need the same key;
@@ -725,23 +852,23 @@ not shown; they keep working.
 - Links are built from the address the admin's browser has open
   (`window.location.origin`). Issue them through the public address, not an
   internal hostname or a port-forward.
-- Behind a reverse proxy set `trusted_proxies`, or all clients share one
+- Behind a reverse proxy set `trusted proxies`, or all clients share one
   activation rate-limit bucket.
 - An expired, unredeemed link leaves an account nobody can log in to, until
   the admin issues a new link, sets a password or deletes the user. weft does
   not clean such accounts up by itself — it has no service account to do
-  that with. With [`activation_marker_attr`](#pending-activations) the user
+  that with. With [`marker attribute`](#pending-activations) the user
   list shows them as "link expired", and an "Expired links (n)" button opens
   them all in one dialog: tick the ones meant, then issue new links (offered
   once as `weft-activation-links.csv`, like after an import) or delete the
   accounts. [Locked](#locking-accounts) accounts are listed there but left
   alone, since a new link would unlock them. Expiry is weft's decision: the directory still holds the
   hash of the link's bind password, which only someone with both the link and
-  `activation_secret` could compute. Issuing a new link, setting a password
+  the activation secret could compute. Issuing a new link, setting a password
   or changing the secret makes the old link worthless for good.
 - **Renaming a user invalidates their outstanding link**, because the uid is
   part of what the link's bind password is derived from. With
-  `activation_marker_attr` weft knows about the link and issues a new one for
+  `marker attribute` weft knows about the link and issues a new one for
   the new uid, which the rename dialog shows. Without it weft cannot know:
   the dialog says so beforehand, and the admin has to issue a new link.
 - The admin uid gets no activation link, and neither does a uid outside
@@ -760,12 +887,12 @@ The design, with the alternatives that were rejected, is written up in
 - CSRF: a synchronizer token (returned by `/login` and `/me`, echoed in the
   `X-CSRF-Token` header) is required on all state-changing requests.
 - Login is rate-limited per client IP. `X-Forwarded-For` is only honoured when
-  the connection comes from one of the `trusted_proxies`, and then read from
+  the connection comes from one of the `trusted proxies`, and then read from
   the right (the rightmost address that is not itself a trusted proxy), so a
-  client cannot pick its own rate-limit bucket. Sessions expire after `session_timeout`
+  client cannot pick its own rate-limit bucket. Sessions expire after `session timeout`
   of inactivity (server-side, sliding); the SPA switches to the login view when a
   session expires.
-- `allow_admin = false` runs a self-service-only instance: the admin uid cannot
+- `no admin login` runs a self-service-only instance: the admin uid cannot
   log in at all (no management UI). The active mode is logged at startup.
 - **No anonymous bind required.** weft never binds or searches anonymously: the
   bind DN is built directly from the login name (no search-then-bind), every
@@ -803,8 +930,8 @@ The design, with the alternatives that were rejected, is written up in
   an old password back, it hashes the plaintext again, so e.g. an `{SSHA}`
   value becomes `{CRYPT}$2b$…` for the same password.
 - Certificate verification can be skipped for a self-signed LDAP server via
-  `insecure_skip_verify` / `-insecure` (a startup warning is logged); prefer
-  pinning the CA with `ca_cert_file`.
+  `no tls verify` / `-insecure` (a startup warning is logged); prefer
+  pinning the CA with `ca file`.
 
 ### Sandboxing
 
@@ -823,7 +950,7 @@ filesystem and syscalls are restricted:
 
 The rc.d script starts weft as root so it can drop privileges itself (see
 [`contrib/weft.rc`](contrib/weft.rc)). Controlled by `sandbox` / `chroot` /
-`user` / `group`; `sandbox = false` keeps the process split but turns the
+`user` / `group`; `no sandbox` keeps the process split but turns the
 chroot/privdrop/pledge/unveil off. No-op on non-Unix platforms.
 
 ### Privilege separation (privsep)
@@ -863,19 +990,19 @@ OpenBSD-specific.
    ```sh
    useradd -d /var/empty -s /sbin/nologin -L daemon _weft
    install -o root -g bin  -m 0555 weft.openbsd-amd64 /usr/local/bin/weft
-   install -o root -g wheel -m 0600 weft.toml /etc/weft.toml
+   install -o root -g _weft -m 0640 weft.conf /etc/weft.conf
    ```
 3. Install the rc.d script [`contrib/weft.rc`](contrib/weft.rc) as
    `/etc/rc.d/weft`, then `rcctl enable weft && rcctl start weft`. weft chroots
    to `/var/empty` and drops to `_weft` after startup (see
-   [Sandboxing](#sandboxing); set `sandbox=false` to opt out).
+   [Sandboxing](#sandboxing); `no sandbox` opts out).
 4. Terminate TLS in front of weft with `relayd` (or `httpd`) — see
    [`contrib/relayd.conf.example`](contrib/relayd.conf.example). weft listens on
    `127.0.0.1:8080`; the proxy forwards the real client IP via
-   `X-Forwarded-For`, and `trusted_proxies = ["127.0.0.1"]` in `weft.toml`
+   `X-Forwarded-For`, and `trusted proxies { 127.0.0.1 }` in `weft.conf`
    tells weft to believe it, so the login rate limit keys on each client
    instead of on the proxy. (For a standalone
-   setup without a proxy, set `tls_cert_file`/`tls_key_file` in `weft.toml`.)
+   setup without a proxy, set `tls certificate` and `tls key` in `weft.conf`.)
    The example also carries a commented-out `check http "/api/healthz" code 200`
    — useful with more than one weft host, but see the note there before enabling
    it on a single-host table (weft's own error page is friendlier than relayd's).
@@ -896,16 +1023,16 @@ owns log capture and rotation:
 - **runit:** the example `run` does `exec 2>&1` and the `log/run` service runs
   `svlogd -tt /var/log/weft` → timestamped, rotated logs in `/var/log/weft`.
 - **OpenBSD `rc.d`:** stderr is not captured by default. Either run weft under a
-  supervisor, or set `log = "syslog"`.
+  supervisor, or set `log to syslog`.
 
-Set `log = "syslog"` (`syslog_tag` defaults to `weft`, facility `LOG_DAEMON`) to
+Set `log to syslog` (the syslog tag defaults to `weft`, facility `LOG_DAEMON`) to
 write to the local syslog instead. Under privsep this is done right: the
 **non-chrooted monitor owns the syslog connection** — it reconnects across
 `syslogd` restarts (and falls back to stderr while syslog is unreachable) — and
 **forwards the chrooted worker's log lines** to it (the worker can't reach
 `/dev/log` from `/var/empty`, so it logs to stderr, which the monitor captures).
 
-`log_level` sets how much is logged; it is independent of `log`, which only
+`log level` sets how much is logged; it is independent of `log`, which only
 picks the destination. Default `info`:
 
 | Level | What it adds | Typical use |
@@ -916,7 +1043,7 @@ picks the destination. Default `info`:
 | `error` | only failures | very quiet |
 
 ```sh
-./weft -config weft.toml -log-level debug     # or WEFT_LOG_LEVEL=debug
+./weft -config weft.conf -log-level debug     # or WEFT_LOG_LEVEL=debug
 ```
 
 Debug lines never contain credentials: `userPassword` is written pre-hashed and
@@ -960,7 +1087,7 @@ $ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/api/healthz
 
 The Docker image ships a matching `HEALTHCHECK`, so `docker ps` /
 `docker compose ps` show healthy/unhealthy out of the box. Override it if you
-serve HTTPS directly (`tls_cert_file`) or listen on another port — the
+serve HTTPS directly (`tls certificate`) or listen on another port — the
 built-in check hardcodes `http://127.0.0.1:8080/api/healthz`.
 
 ## API sketch
@@ -992,7 +1119,7 @@ contents —, `GET /healthz` (see below) and
 `POST /users` (and each row of `POST /users/import`) takes `password` as
 optional. Without it the answer carries what weft issued instead:
 `activation: { token, expires }` for a user pending activation, or `password`
-when the request set `generatePassword: true`. Without `activation_secret`, a
+when the request set `generatePassword: true`. Without the activation secret, a
 request with neither is a 400, as before. Neither value is stored in the
 clear; it is in that response or nowhere. `POST /users/{uid}/activation`
 issues a new link for an existing user (`{ token, expires }`) and invalidates
@@ -1007,7 +1134,7 @@ address.
 `POST /activate` takes `{ uid, token }` and answers `{ uid, password }` once;
 `401` for a link that is invalid, used up or for an unknown uid (one message
 for all three), `410` for an expired one, `429` when rate-limited, `404`
-without `activation_secret`.
+without the activation secret.
 
 `POST /users/{uid}/lock` and `POST /users/{uid}/unlock` take no body and
 answer `{ ok }`; both are idempotent. Locking answers `403` for the admin's
@@ -1031,7 +1158,7 @@ than hundreds of search terms.
 `counts` is
 `{ pending, expired, locked }` over everything `q` matches, whatever status
 filter narrows the page. `locked=1` lists locked accounts only.
-With `activation_marker_attr`, a user whose activation link is outstanding
+With `marker attribute`, a user whose activation link is outstanding
 carries `pendingActivation: { expires, expired }`, one who redeemed a link
 `activatedAt`, `pending=1` narrows the
 list to those users, `pending=expired` to those whose link has run out, and
@@ -1044,7 +1171,7 @@ to the browser (see `internal/directory/ldapclient.ListUsers`).
 
 ```
 cmd/weft            main: flags, config, wiring, HTTP server
-internal/config     TOML + env + flags, defaults, DN templates
+internal/config     weft.conf + env + flags, defaults, DN templates
 internal/directory  the Directory/Conn abstraction + sentinel errors
   ├── ldapclient    go-ldap/v3 implementation (flavors: ldapd, openldap)
   └── fake          in-memory implementation for tests and -dev

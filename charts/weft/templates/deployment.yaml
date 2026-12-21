@@ -40,8 +40,8 @@ spec:
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           {{- $args := $w.extraArgs }}
-          {{- if $w.configToml }}
-          {{- $args = concat (list "-config" "/etc/weft/config/weft.toml") $args }}
+          {{- if $w.config }}
+          {{- $args = concat (list "-config" "/etc/weft/config/weft.conf") $args }}
           {{- end }}
           {{- with $args }}
           args:
@@ -70,9 +70,9 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
-          {{- if or $w.configToml (include "weft.hasCaCert" .) }}
+          {{- if or $w.config (include "weft.hasCaCert" .) }}
           volumeMounts:
-            {{- if $w.configToml }}
+            {{- if $w.config }}
             - name: config
               mountPath: /etc/weft/config
               readOnly: true
@@ -83,12 +83,12 @@ spec:
               readOnly: true
             {{- end }}
           {{- end }}
-      {{- if or $w.configToml (include "weft.hasCaCert" .) }}
+      {{- if or $w.config (include "weft.hasCaCert" .) }}
       volumes:
-        {{- if $w.configToml }}
+        {{- if $w.config }}
         - name: config
           configMap:
-            name: {{ include "weft.fullname" . }}-toml
+            name: {{ include "weft.fullname" . }}-conf
         {{- end }}
         {{- if $w.caCert.secretName }}
         - name: ca

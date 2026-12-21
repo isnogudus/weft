@@ -8,4 +8,4 @@
 # weft logs to stderr. 'exec 2>&1' routes stderr to stdout, which runit pipes to
 # the log service (./log/run, svlogd) below.
 exec 2>&1
-exec /usr/local/bin/weft -config /etc/weft.toml
+exec /usr/local/bin/weft -config /etc/weft.conf

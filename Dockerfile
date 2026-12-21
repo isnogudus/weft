@@ -53,6 +53,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
 # Run the container with a non-root user to skip chroot/privdrop entirely.
 ENTRYPOINT ["/usr/local/bin/weft"]
 # Configuration comes from WEFT_* environment variables by default; mount a
-# TOML file and append "-config /etc/weft/weft.toml" for the full option set
-# (e.g. [[user_attr]] tables, which have no env equivalent).
+# weft.conf and append "-config /etc/weft/weft.conf" for the full option set
+# (e.g. attribute statements, which have no env equivalent).
 CMD []

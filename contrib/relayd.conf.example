@@ -26,7 +26,7 @@ http protocol "wefttls" {
 
 	# Forward the real client IP so weft's login rate limit keys on it. weft
 	# only believes this header from a trusted proxy: set
-	# trusted_proxies = ["127.0.0.1"] in weft.toml.
+	# trusted proxies { 127.0.0.1 } in weft.conf.
 	match request header set "X-Forwarded-For" value "$REMOTE_ADDR"
 
 	# Security headers (weft also sets some itself).

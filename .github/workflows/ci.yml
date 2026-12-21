@@ -84,9 +84,8 @@ jobs:
               markerAttr: businessCategory
             extraEnv:
               WEFT_ADMIN_CAN_CHANGE_OWN_PASSWORD: false
-            configToml: |
-              [[user_attr]]
-              attr = "telephoneNumber"
+            config: |
+              attribute telephoneNumber label de "Telefon" en "Phone"
           ingress:
             enabled: true
             className: nginx

@@ -10,7 +10,7 @@
   // The dialog shows the user as the list had it and can fetch it anew
   // ("Refresh"), so its own copy is state.
   let user = $state(opened)
-  // Renaming the admin's own entry would leave admin_dn pointing at nothing,
+  // Renaming the admin's own entry would leave admin dn pointing at nothing,
   // and locking it would shut the admin out. The server refuses both.
   const isAdminEntry = (app.meta?.adminUid || '').toLowerCase() === opened.uid.toLowerCase()
   let groups = $state([])
@@ -42,7 +42,7 @@
       locking = false
     }
   }
-  // What the directory notes about an outstanding link (activation_marker_attr);
+  // What the directory notes about an outstanding link (activation marker attribute);
   // a link issued just now in this dialog is newer than what the list loaded.
   const markerEnabled = !!app.meta?.activationMarker
   const pending = $derived(
@@ -186,7 +186,7 @@
                  beats a row that is silently missing. -->
             <tr>
               <th>{t('Aktivierung')}</th>
-              <td class="muted">{t('Nicht erfasst. Ob ein Aktivierungslink noch offen ist, zeigt weft nur, wenn activation_marker_attr gesetzt ist.')}</td>
+              <td class="muted">{t('Nicht erfasst. Ob ein Aktivierungslink noch offen ist, zeigt weft nur, wenn in weft.conf „marker attribute“ gesetzt ist.')}</td>
             </tr>
           {/if}
         </tbody>

@@ -40,7 +40,7 @@ type Fake struct {
 
 	activationFault func(uid string) error // see SetActivationFault
 
-	marker        bool // activation markers are kept (activation_marker_attr set)
+	marker        bool // activation markers are kept (activation marker attribute set)
 	noSelfMarkers bool // users may not write their own marker (ACL rule missing)
 	noSelfPasswd  bool // users may not write their own userPassword (ACL rule missing)
 }
@@ -65,7 +65,7 @@ func New(adminPass string, uidRange, gidRange idalloc.Range) *Fake {
 type AdminMode int
 
 const (
-	// AdminEntry: admin_dn is an ordinary entry; binds check its userPassword.
+	// AdminEntry: admin dn is an ordinary entry; binds check its userPassword.
 	AdminEntry AdminMode = iota
 	// AdminRootSynthetic: a rootdn with no entry; writing it is "no such object".
 	AdminRootSynthetic
@@ -114,7 +114,7 @@ func (f *Fake) SetActivationFault(fn func(uid string) error) {
 }
 
 // SetActivationMarker turns keeping activation markers on or off, like setting
-// or leaving out activation_marker_attr. Off (the default), ActivationExpires
+// or leaving out activation marker attribute. Off (the default), ActivationExpires
 // is neither stored nor returned.
 func (f *Fake) SetActivationMarker(on bool) {
 	f.mu.Lock()

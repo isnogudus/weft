@@ -29,9 +29,9 @@ build-openbsd: web
 web:
 	cd $(WEB_DIR) && npm install && npm run build
 
-## run: run the server against ./weft.toml
+## run: run the server against ./weft.conf
 run:
-	$(GO) run $(PKG) -config weft.toml
+	$(GO) run $(PKG) -config weft.conf
 
 ## test: run Go tests (no external LDAP needed -- uses the Fake directory)
 test:
