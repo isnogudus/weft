@@ -4,7 +4,9 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.9.0] - 2026-12-21
+
+Upgrading from 0.8.0: no configuration change is required.
 
 ### Added
 - **Default option for attributes with a fixed value set.** `default` in a
@@ -461,7 +463,8 @@ First public release.
 - Docs and OpenBSD operational examples: `weft.toml`, `ldapd.conf` (schema +
   ACLs), `rc.d` service, `relayd` TLS termination.
 
-[Unreleased]: https://github.com/isnogudus/weft/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/isnogudus/weft/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/isnogudus/weft/releases/tag/v0.9.0
 [0.8.0]: https://github.com/isnogudus/weft/releases/tag/v0.8.0
 [0.7.0]: https://github.com/isnogudus/weft/releases/tag/v0.7.0
 [0.6.0]: https://github.com/isnogudus/weft/releases/tag/v0.6.0
