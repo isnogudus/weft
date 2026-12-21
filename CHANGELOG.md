@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-21
 
 Upgrading from 0.9: **the configuration file has a new format, and weft no
 longer reads `weft.toml`.** Rewrite it as `weft.conf`; "Migrating from
@@ -534,7 +534,8 @@ First public release.
 - Docs and OpenBSD operational examples: `weft.toml`, `ldapd.conf` (schema +
   ACLs), `rc.d` service, `relayd` TLS termination.
 
-[Unreleased]: https://github.com/isnogudus/weft/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/isnogudus/weft/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/isnogudus/weft/releases/tag/v0.10.0
 [0.9.1]: https://github.com/isnogudus/weft/releases/tag/v0.9.1
 [0.9.0]: https://github.com/isnogudus/weft/releases/tag/v0.9.0
 [0.8.0]: https://github.com/isnogudus/weft/releases/tag/v0.8.0
