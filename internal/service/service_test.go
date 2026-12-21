@@ -216,6 +216,56 @@ func TestCreateUserRejectsValueOutsideConfiguredOptions(t *testing.T) {
 	}
 }
 
+func TestCreateUserWritesConfiguredDefault(t *testing.T) {
+	cfg := config.Default()
+	cfg.BaseDN = "dc=example,dc=org"
+	cfg.UserAttrs = []config.UserAttr{{
+		Attr:    "destinationIndicator",
+		Default: "ShowEverywhere",
+		Options: []config.UserAttrOption{
+			{Value: "ShowEverywhere"},
+			{Value: "HideExternally"},
+		},
+	}}
+	f := fake.New("rootpw", idalloc.Range{Min: 10000, Max: 10005}, idalloc.Range{Min: 20000, Max: 20005})
+	admin, err := f.BindAdmin(context.Background(), "rootpw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(cfg)
+	ctx := context.Background()
+
+	// No value given: the new entry carries the default.
+	u, _, err := s.CreateUser(ctx, admin, NewUser{UID: "anna", CN: "Anna", SN: "A", Password: "longenoughpw!"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := u.Extra["destinationIndicator"]; got != "ShowEverywhere" {
+		t.Fatalf("default not written on create: %q", got)
+	}
+
+	// An explicit value wins over the default.
+	in := map[string]string{"destinationIndicator": "HideExternally"}
+	u, _, err = s.CreateUser(ctx, admin, NewUser{UID: "berta", CN: "Berta", SN: "B", Password: "longenoughpw!", Extra: in})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := u.Extra["destinationIndicator"]; got != "HideExternally" {
+		t.Fatalf("explicit value replaced by the default: %q", got)
+	}
+
+	// An update that clears the attribute leaves it cleared.
+	u, err = s.UpdateUser(ctx, admin, NewUser{
+		UID: "anna", CN: "Anna", SN: "A", Extra: map[string]string{"destinationIndicator": ""},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := u.Extra["destinationIndicator"]; ok {
+		t.Fatalf("update should not fill in the default, got %q", got)
+	}
+}
+
 func TestCreateUserRejectsBadUID(t *testing.T) {
 	s, c := setup(t)
 	_, _, err := s.CreateUser(context.Background(), c, NewUser{

@@ -121,6 +121,20 @@ export function rowsToFields(rows, mapping) {
   })
 }
 
+// applyExtraDefaults fills in the configured default of an extra attribute in
+// every row that has no value for it, so the review table shows it and the
+// new entry gets it written.
+export function applyExtraDefaults(fields, userAttrs = []) {
+  for (const f of fields) {
+    f.extra ??= {}
+    for (const a of userAttrs) {
+      if (!a.default || (f.extra[a.attr] ?? '').trim()) continue
+      f.extra[a.attr] = a.default
+    }
+  }
+  return fields
+}
+
 export const byteLen = (s) => new TextEncoder().encode(s ?? '').length
 
 // asciifyName lowercases one name part and reduces it to the uid charset:

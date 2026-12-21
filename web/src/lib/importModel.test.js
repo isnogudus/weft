@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   UID_PATTERN, autoMap, buildContext, deriveUid, detectHeaderRow, lookupKeys,
-  normalizeHeader, resolveUids, rowsToFields, toRowPayload, uidLookupPrefix, validateRow,
+  applyExtraDefaults, normalizeHeader, resolveUids, rowsToFields, toRowPayload, uidLookupPrefix, validateRow,
 } from './importModel.js'
 
 const userAttrs = [
@@ -175,6 +175,30 @@ describe('rowsToFields / toRowPayload', () => {
     const own = toRowPayload({ ...f, password: 'pw' }, 0, { generatePassword: true })
     expect(own.password).toBe('pw')
     expect(own.generatePassword).toBeUndefined()
+  })
+})
+
+describe('applyExtraDefaults', () => {
+  const attrs = [
+    { attr: 'destinationIndicator', default: 'ShowEverywhere', options: [{ value: 'ShowEverywhere' }, { value: 'HideExternally' }] },
+    { attr: 'title' },
+  ]
+
+  it('preselects the default only where a row has no value', () => {
+    const fields = applyExtraDefaults([
+      { uid: 'a', extra: {} },
+      { uid: 'b', extra: { destinationIndicator: 'HideExternally' } },
+      { uid: 'c' },
+    ], attrs)
+    expect(fields.map((f) => f.extra.destinationIndicator)).toEqual(['ShowEverywhere', 'HideExternally', 'ShowEverywhere'])
+    expect(fields[0].extra.title).toBeUndefined()
+  })
+
+  it('has the default written for a row left as it is, and a chosen value otherwise', () => {
+    const [untouched, changed] = applyExtraDefaults([{ uid: 'a', extra: {} }, { uid: 'b', extra: {} }], attrs)
+    changed.extra.destinationIndicator = 'HideExternally'
+    expect(toRowPayload(untouched, 0, { userAttrs: attrs }).extra.destinationIndicator).toBe('ShowEverywhere')
+    expect(toRowPayload(changed, 1, { userAttrs: attrs }).extra.destinationIndicator).toBe('HideExternally')
   })
 })
 

@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- **A configured `default` is written when a user is created.** A new entry
+  that names no other value for the attribute now carries the default
+  explicitly, whether it comes from the "new user" dialog, the import wizard
+  or the API. 0.9.0 left the attribute unset. Editing an existing entry
+  without the attribute still shows the default and leaves the entry alone.
+
+### Fixed
+- **Import wizard: attributes with a fixed value set.** The review table now
+  always has a column for such an attribute, so it can be chosen per row for
+  generated test users and for files without a matching column. Rows without
+  a value show the configured `default` preselected instead of "current value
+  (not in the list)".
+
 ## [0.9.0] - 2026-12-21
 
 Upgrading from 0.8.0: no configuration change is required.

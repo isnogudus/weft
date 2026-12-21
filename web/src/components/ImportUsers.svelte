@@ -7,7 +7,7 @@
   import { parseCSV, csvObjectUrl, LINKS_CSV, PASSWORDS_CSV } from '../lib/csv.js'
   import {
     CORE_TARGETS, autoMap, buildContext, byteLen, detectHeaderRow, lookupKeys,
-    resolveUids, rowsToFields, toRowPayload, userHasAddress, validateRow,
+    applyExtraDefaults, resolveUids, rowsToFields, toRowPayload, userHasAddress, validateRow,
   } from '../lib/importModel.js'
   import { activationLink } from '../lib/activation.js'
   import { generateTestUsers } from '../lib/testUserData.js'
@@ -189,6 +189,7 @@
       asked = newAsked()
       askedAll = false
       await askDirectory(fields)
+      applyExtraDefaults(fields, userAttrs)
       const derivedFlags = fields.map((f) => !f.uid)
       const resolved = resolveUids(fields, existingUsers)
       derivedCount = resolved.derived
@@ -397,7 +398,9 @@
   // A column is shown either because a file column was mapped to it, or
   // (for generated rows, which have no mapping) some row actually carries a
   // value for it -- otherwise generated extra attributes would be invisible
-  // and uneditable in the review table.
+  // and uneditable in the review table. An attribute with a fixed set of
+  // options always gets its column, so it can be chosen per row even when
+  // neither the file nor the generator supplies it.
   const hasValue = (get) => rows.some((r) => get(r.f))
   const shownTargets = $derived([
     'uid', 'givenName', 'sn',
@@ -406,7 +409,7 @@
     ...(mapping.includes('mail') || mapping.includes('aliases') || hasValue((f) => f.mail) ? ['mail'] : []),
     ...(withPosix && mapping.includes('uidNumber') ? ['uidNumber'] : []),
     ...userAttrs
-      .filter((a) => mapping.includes('extra:' + a.attr) || hasValue((f) => f.extra?.[a.attr]))
+      .filter((a) => a.options?.length || mapping.includes('extra:' + a.attr) || hasValue((f) => f.extra?.[a.attr]))
       .map((a) => 'extra:' + a.attr),
     'password',
   ])
