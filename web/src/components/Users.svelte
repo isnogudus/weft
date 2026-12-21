@@ -24,7 +24,7 @@
   // search term (which narrows `total` above to just the matches).
   let grandTotal = $state(0)
 
-  // With activation_marker_attr set, the directory notes which users have an
+  // With activation marker attribute set, the directory notes which users have an
   // activation link outstanding; the list marks them and can show only them.
   const markerEnabled = !!app.meta?.activationMarker
   // Links are issued but not recorded: the list cannot say who has one open,
@@ -111,7 +111,7 @@
 </script>
 
 <p class="muted" style="margin:0 0 0.5rem">
-  {t('Insgesamt {n} Benutzer', { n: grandTotal })}{#if markerMissing}. {t('Offene Aktivierungslinks werden nicht angezeigt, weil activation_marker_attr nicht gesetzt ist.')}{/if}
+  {t('Insgesamt {n} Benutzer', { n: grandTotal })}{#if markerMissing}. {t('Offene Aktivierungslinks werden nicht angezeigt, weil in weft.conf „marker attribute“ nicht gesetzt ist.')}{/if}
 </p>
 <div class="spread" style="margin-bottom:0.6rem">
   <div class="row">

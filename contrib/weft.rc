@@ -11,10 +11,10 @@
 #   useradd -d /var/empty -s /sbin/nologin -L daemon _weft
 #
 # To disable the chroot/privdrop and run unprivileged instead, set sandbox=false
-# (or chroot="") in weft.toml and add  daemon_user=_weft  below.
+# (or "no chroot") in weft.conf and add  daemon_user=_weft  below.
 
 daemon="/usr/local/bin/weft"
-daemon_flags="-config /etc/weft.toml"
+daemon_flags="-config /etc/weft.conf"
 
 . /etc/rc.d/rc.subr
 

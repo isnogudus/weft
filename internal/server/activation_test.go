@@ -330,7 +330,7 @@ func TestActivationAdminEndpointsNeedAdmin(t *testing.T) {
 }
 
 func TestActivationDisabled(t *testing.T) {
-	ts := testServer(t) // no activation_secret
+	ts := testServer(t) // no activation secret
 	admin := adminClient(t, ts)
 
 	// Creating a user requires a password, as it always did.

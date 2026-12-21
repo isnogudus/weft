@@ -6,28 +6,49 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/BurntSushi/toml"
 )
 
-// Load builds a Config from defaults, then the TOML file at path (if non-empty),
-// then WEFT_* environment overrides. Flags are applied by the caller afterwards.
-// It does not call Validate; the caller does, after applying flags.
+// Load builds a Config from defaults, then the configuration file at path
+// (if non-empty), then WEFT_* environment overrides. Flags are applied by the
+// caller afterwards. It does not call Validate; the caller does, after
+// applying flags.
 func Load(path string) (Config, error) {
+	cfg, _, err := LoadWithWarnings(path)
+	return cfg, err
+}
+
+// LoadWithWarnings is Load, and also returns remarks about the file that do
+// not keep weft from starting: macros that are defined but never used.
+func LoadWithWarnings(path string) (Config, []string, error) {
 	cfg := Default()
+	var warnings []string
 	if path != "" {
-		if _, err := toml.DecodeFile(path, &cfg); err != nil {
-			return cfg, fmt.Errorf("config: reading %s: %w", path, err)
+		if strings.HasSuffix(strings.ToLower(path), ".toml") {
+			return cfg, nil, fmt.Errorf("config: %s: weft no longer reads TOML; "+
+				"convert it with: weft -convert %s > weft.conf (see \"Migrating from weft.toml\" in the README)", path, path)
+		}
+		var err error
+		if cfg, warnings, err = parseConfFile(path, false); err != nil {
+			return cfg, nil, fmt.Errorf("config: %w", err)
+		}
+		// A file that holds the activation secret must be private. The check
+		// is that of OpenBSD's check_file_secrecy() and covers included
+		// files; a configuration without the secret may stay world readable.
+		if cfg.ActivationSecret != "" {
+			if _, _, err := parseConfFile(path, true); err != nil {
+				return cfg, nil, fmt.Errorf("config: the configuration holds the activation secret, "+
+					"so its files must be private: %w", err)
+			}
 		}
 	}
 	if err := applyEnv(&cfg); err != nil {
-		return cfg, err
+		return cfg, nil, err
 	}
-	return cfg, nil
+	return cfg, warnings, nil
 }
 
 // applyEnv overlays WEFT_* environment variables. Only the most operationally
-// relevant keys are exposed as env (the rest live in the TOML file).
+// relevant keys are exposed as env (the rest live in the configuration file).
 func applyEnv(c *Config) error {
 	envStr("WEFT_LDAP_URL", &c.LDAPURL)
 	envStr("WEFT_BASE_DN", &c.BaseDN)
@@ -85,6 +106,9 @@ func applyEnv(c *Config) error {
 		return err
 	}
 	envStr("WEFT_ACTIVATION_SECRET", &c.ActivationSecret)
+	if err := envSecretFile("WEFT_ACTIVATION_SECRET_FILE", "WEFT_ACTIVATION_SECRET", &c.ActivationSecret); err != nil {
+		return err
+	}
 	envStr("WEFT_ACTIVATION_MARKER_ATTR", &c.ActivationMarkerAttr)
 	if err := envDuration("WEFT_ACTIVATION_LINK_TTL", &c.ActivationLinkTTL); err != nil {
 		return err
@@ -102,6 +126,33 @@ func envDuration(key string, dst *Duration) error {
 		return fmt.Errorf("config: %s: %w", key, err)
 	}
 	*dst = Duration(d)
+	return nil
+}
+
+// envSecretFile reads a secret from the file named by the variable key: a
+// raw file that holds nothing but the value, the way Docker and Kubernetes
+// hand out secrets (/run/secrets/NAME, a Secret volume). Whitespace around
+// the value, such as a final newline, is dropped. The file's mode is not
+// checked -- the container runtime sets it, usually to world readable inside
+// the container. Setting key together with valueKey is an error, since it
+// would be unclear which one is meant.
+func envSecretFile(key, valueKey string, dst *string) error {
+	path := os.Getenv(key)
+	if path == "" {
+		return nil
+	}
+	if os.Getenv(valueKey) != "" {
+		return fmt.Errorf("config: %s and %s are both set; use one", key, valueKey)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("config: %s: %w", key, err)
+	}
+	v := strings.TrimSpace(string(raw))
+	if v == "" {
+		return fmt.Errorf("config: %s: %s is empty", key, path)
+	}
+	*dst = v
 	return nil
 }
 

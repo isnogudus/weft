@@ -9,7 +9,7 @@ import (
 )
 
 // The activation marker is how weft notes in a user's entry where the account
-// stands with its activation link (config activation_marker_attr). It is one
+// stands with its activation link (config activation marker attribute). It is one
 // value of an ordinary attribute, in one of two forms:
 //
 //	weft-activation:2026-12-06T00:00:00Z                 a link is outstanding until then
@@ -22,7 +22,7 @@ import (
 // never by the marker.
 //
 // The user may write the attribute, so the second form is signed: its last
-// part is a MAC over the uid and the time, keyed from activation_secret (see
+// part is a MAC over the uid and the time, keyed from activation secret (see
 // MarkerKey). weft reports an activation time only if that MAC fits. A user
 // can therefore remove the note, or put back an earlier note of the same uid,
 // but cannot make up a time.
@@ -35,7 +35,7 @@ const (
 )
 
 // markerKeyLabel separates the marker key from everything else derived from
-// activation_secret. It contains no ".", which every input of the link's bind
+// activation secret. It contains no ".", which every input of the link's bind
 // password derivation does.
 const markerKeyLabel = "weft activated marker v1"
 
@@ -46,7 +46,7 @@ const markerMACLen = 16
 // verifies nothing: without it no activation time is written or reported.
 type MarkerKey []byte
 
-// NewMarkerKey derives the key from activation_secret. An empty secret --
+// NewMarkerKey derives the key from activation secret. An empty secret --
 // activation links are off -- gives the zero key.
 func NewMarkerKey(secret string) MarkerKey {
 	if secret == "" {
@@ -138,7 +138,7 @@ func ParseMarkers(values []string) Markers {
 // Activated returns when uid redeemed a link: the time of the latest note
 // whose MAC fits uid and key. It is zero if there is none -- nothing was
 // noted, the note was written for another uid or under another
-// activation_secret, or somebody made it up.
+// activation secret, or somebody made it up.
 func (m Markers) Activated(uid string, key MarkerKey) time.Time {
 	var at time.Time
 	if len(key) == 0 {

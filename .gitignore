@@ -9,6 +9,10 @@
 /web/dist/assets/
 
 # Local config / secrets
+/weft.conf
+/weft.secrets
+*.secret
+*.local.conf
 /weft.toml
 *.local.toml
 /compose.yaml

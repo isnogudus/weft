@@ -11,7 +11,7 @@ import (
 )
 
 // markerSetup is activationSetup with pending activations marked in the
-// directory (activation_marker_attr).
+// directory (activation marker attribute).
 func markerSetup(t *testing.T) (*Service, *fake.Fake, directory.Conn) {
 	t.Helper()
 	s, f, admin := activationSetup(t)
@@ -129,7 +129,7 @@ func TestMarkerSurvivesProfileUpdate(t *testing.T) {
 	}
 }
 
-// Without activation_marker_attr nothing is recorded: the link works as
+// Without activation marker attribute nothing is recorded: the link works as
 // before and the directory knows nothing about it.
 func TestNoMarkerWithoutAttribute(t *testing.T) {
 	s, f, admin := activationSetup(t)
@@ -139,7 +139,7 @@ func TestNoMarkerWithoutAttribute(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !u.ActivationExpires.IsZero() || !marker(t, admin, "alice").IsZero() {
-		t.Fatal("no marker may be kept without activation_marker_attr")
+		t.Fatal("no marker may be kept without activation marker attribute")
 	}
 	if _, err := s.Activate(ctx, f, "alice", issued.Activation.Token); err != nil {
 		t.Fatal(err)
@@ -274,7 +274,7 @@ func TestRenameThatCannotReissue(t *testing.T) {
 	}
 }
 
-// The admin logs in by uid and binds as admin_dn. Neither that entry nor that
+// The admin logs in by uid and binds as admin dn. Neither that entry nor that
 // name may be the subject of a rename.
 func TestRenameSparesTheAdmin(t *testing.T) {
 	s, f, admin := markerSetup(t)
@@ -295,11 +295,11 @@ func TestRenameSparesTheAdmin(t *testing.T) {
 		t.Fatalf("the admin entry must be untouched: %v", err)
 	}
 
-	// admin_dn may point at a people entry under another name than admin_uid.
+	// admin dn may point at a people entry under another name than admin uid.
 	f.AddUser(directoryUser("root"), "pw")
 	s.cfg.AdminDN = s.cfg.UserDN("root")
 	if _, err := s.RenameUser(ctx, admin, "root", "boss"); !errors.Is(err, ErrAdminEntry) {
-		t.Fatalf("rename of the entry admin_dn names: got %v, want ErrAdminEntry", err)
+		t.Fatalf("rename of the entry admin dn names: got %v, want ErrAdminEntry", err)
 	}
 }
 
@@ -384,7 +384,7 @@ func TestAdminPasswordIsNotAnActivation(t *testing.T) {
 func TestActivationTimeNeedsTheMarker(t *testing.T) {
 	ctx := context.Background()
 
-	s, f, admin := activationSetup(t) // no activation_marker_attr
+	s, f, admin := activationSetup(t) // no activation marker attribute
 	act := createPending(t, s, admin, "alice")
 	if _, err := s.Activate(ctx, f, "alice", act.Token); err != nil {
 		t.Fatal(err)

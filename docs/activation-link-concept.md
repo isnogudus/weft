@@ -270,7 +270,9 @@ About the key:
   affected; their password does not depend on the key.
 - Like the rest of the configuration, the value is read before chroot and
   privilege drop; the worker receives it through the re-exec'd environment
-  like everything else. `/etc/weft.toml` is `root:wheel 0600` anyway.
+  like everything else. `/etc/weft.toml` is `root:wheel 0600` anyway. (Since 0.10.0 the
+  configuration is `weft.conf`, and weft itself checks that a file holding
+  the secret is private.)
 - Several weft instances in front of the same directory need the same key,
   otherwise only the issuing instance can redeem a link.
 
@@ -390,7 +392,7 @@ Two alternatives were considered when stage 2 was built, and dropped:
    replace `password-gen.js` and its test with `/api/password/suggest`.
    (The passphrase modules and their i18n strings have been removed since
    0.4.0.)
-6. Docs: README (options, API sketch, security section), `weft.toml.example`
+6. Docs: README (options, API sketch, security section), `weft.toml.example` (now `weft.conf.example`)
    with a commented-out `activation_secret` and the command to generate it,
    `compose.yml.example` with `WEFT_ACTIVATION_SECRET`, the Helm chart with
    the key taken from an existing Secret (not a plain value), CHANGELOG

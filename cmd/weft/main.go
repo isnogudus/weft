@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -42,13 +43,18 @@ func main() {
 
 func run() error {
 	var (
-		configPath  = flag.String("config", "", "path to TOML config file")
+		configPath  = flag.String("config", "", "path to the configuration file (weft.conf)")
 		listenAddr  = flag.String("listen", "", "override listen address")
 		insecure    = flag.Bool("insecure", false, "do not verify the LDAP server's TLS certificate")
 		dev         = flag.Bool("dev", false, "run against an in-memory fake directory (no LDAP)")
 		devRootpw   = flag.String("dev-rootpw", "rootpw", "admin password in -dev mode")
 		logLevel    = flag.String("log-level", "", "log level: debug, info, warn, error")
 		showVersion = flag.Bool("version", false, "print version and exit")
+		checkOnly   = flag.Bool("n", false, "check the configuration and exit")
+		genKey      = flag.Bool("genkey", false, "print a new activation secret as a file for weft.conf to include, and exit")
+		genKeyRaw   = flag.Bool("genkey-raw", false, "print a new activation secret as the bare value, and exit")
+		convert     = flag.String("convert", "", "convert the given weft.toml to weft.conf on standard output, and exit")
+		convSecrets = flag.String("convert-secrets", "", "with -convert: write the activation secret to this new file and include it")
 	)
 	flag.Parse()
 
@@ -57,7 +63,27 @@ func run() error {
 		return nil
 	}
 
-	cfg, err := config.Load(*configPath)
+	if *genKey || *genKeyRaw {
+		secret, err := config.NewActivationSecret()
+		if err != nil {
+			return err
+		}
+		if *genKeyRaw {
+			fmt.Println(secret)
+		} else {
+			fmt.Print(config.ActivationSecretConf(secret))
+		}
+		return nil
+	}
+
+	if *convert != "" {
+		return runConvert(*convert, *convSecrets)
+	}
+	if *convSecrets != "" {
+		return fmt.Errorf("-convert-secrets needs -convert")
+	}
+
+	cfg, warnings, err := config.LoadWithWarnings(*configPath)
 	if err != nil {
 		return err
 	}
@@ -78,6 +104,25 @@ func run() error {
 	}
 	applog.SetLevel(lvl)
 
+	if *checkOnly {
+		for _, w := range warnings {
+			fmt.Fprintln(os.Stderr, "weft: warning:", w)
+		}
+		if !*dev {
+			if err := cfg.Validate(); err != nil {
+				return err
+			}
+		}
+		fmt.Println("configuration OK")
+		return nil
+	}
+	// The worker reads the same file again; one process reporting is enough.
+	if !privsep.IsWorker() {
+		for _, w := range warnings {
+			applog.Warnf("config: %s", w)
+		}
+	}
+
 	assets, err := web.Assets()
 	if err != nil {
 		return fmt.Errorf("loading embedded frontend: %w", err)
@@ -95,6 +140,45 @@ func run() error {
 		// -dev (in-memory fake), or a non-Unix platform (no OS sandbox).
 		return runSingle(cfg, *dev, *devRootpw, assets)
 	}
+}
+
+// runConvert writes the weft.conf for the weft.toml at path to standard
+// output. With secretsPath, the activation secret goes into that file, which
+// must not exist yet, and the weft.conf includes it.
+func runConvert(path, secretsPath string) error {
+	if secretsPath != "" {
+		abs, err := filepath.Abs(secretsPath)
+		if err != nil {
+			return err
+		}
+		secretsPath = abs
+	}
+	res, err := config.ConvertTOML(path, secretsPath)
+	if err != nil {
+		return err
+	}
+	if res.Secret != "" && secretsPath != "" {
+		// O_EXCL: never overwrite a secret that is already in use.
+		f, err := os.OpenFile(secretsPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return fmt.Errorf("convert: %w", err)
+		}
+		if _, err := f.WriteString(config.ActivationSecretConf(res.Secret)); err != nil {
+			f.Close()
+			return fmt.Errorf("convert: %w", err)
+		}
+		if err := f.Close(); err != nil {
+			return fmt.Errorf("convert: %w", err)
+		}
+		fmt.Fprintf(os.Stderr, "weft: activation secret written to %s (mode 0600)\n", secretsPath)
+	} else if secretsPath != "" {
+		fmt.Fprintf(os.Stderr, "weft: %s has no activation_secret; %s was not written\n", path, secretsPath)
+	}
+	for _, w := range res.Warnings {
+		fmt.Fprintln(os.Stderr, "weft: warning:", w)
+	}
+	fmt.Print(res.Conf)
+	return nil
 }
 
 // runSingle runs weft as a single process. It is used only for -dev (the
@@ -237,7 +321,7 @@ func listen(cfg config.Config) (net.Listener, error) {
 	return wrapTLS(cfg, ln)
 }
 
-// wrapTLS wraps ln in a TLS listener when tls_cert_file/tls_key_file are set,
+// wrapTLS wraps ln in a TLS listener when "tls certificate" and "tls key" are set,
 // loading the keypair now (before any sandbox locks the filesystem).
 func wrapTLS(cfg config.Config, ln net.Listener) (net.Listener, error) {
 	if cfg.TLSCertFile == "" || cfg.TLSKeyFile == "" {
@@ -339,26 +423,26 @@ func serveAndWait(httpSrv *http.Server, ln net.Listener, addr string, stopC <-ch
 // warnings (suppressed for the local ldapi socket).
 func logStartup(cfg config.Config) {
 	if cfg.IsLDAPI() {
-		applog.Infof("LDAP server: %s (%s; local unix socket, secured by file permissions; tls_mode/allow_plain_bind ignored), base_dn=%q",
+		applog.Infof("LDAP server: %s (%s; local unix socket, secured by file permissions; tls mode and plain bind ignored), base %q",
 			cfg.LDAPURL, cfg.Directory, cfg.BaseDN)
 	} else {
-		applog.Infof("LDAP server: %s (%s, tls_mode=%s, base_dn=%q)", cfg.LDAPURL, cfg.Directory, cfg.TLSMode, cfg.BaseDN)
+		applog.Infof("LDAP server: %s (%s, tls %s, base %q)", cfg.LDAPURL, cfg.Directory, cfg.TLSMode, cfg.BaseDN)
 	}
 	if cfg.AllowAdmin {
 		applog.Infof("admin login: ENABLED -- uid %q binds as %q (must equal the %s rootdn)",
 			cfg.AdminUID, cfg.AdminBindDN(), cfg.Directory)
 	} else {
-		applog.Infof("admin login: DISABLED (allow_admin=false) -- self-service only; rootdn %q still used out-of-band",
+		applog.Infof("admin login: DISABLED (no admin login) -- self-service only; rootdn %q still used out-of-band",
 			cfg.AdminBindDN())
-		applog.Warnf("the setup wizard runs inside an admin session, so with allow_admin=false it is unreachable -- create the base structure manually (or enable admin login once) before users can sign in")
+		applog.Warnf("the setup wizard runs inside an admin session, so with 'no admin login' it is unreachable -- create the base structure manually (or enable admin login once) before users can sign in")
 	}
 	logActivation(cfg)
 	if !cfg.IsLDAPI() {
 		if cfg.InsecureSkipVerify {
-			applog.Warnf("insecure_skip_verify is enabled -- TLS certificates are not validated")
+			applog.Warnf("'no tls verify' is set -- TLS certificates are not validated")
 		}
 		if cfg.TLSMode == config.TLSPlain {
-			applog.Warnf("tls_mode=plain -- credentials are sent without TLS (dev only)")
+			applog.Warnf("tls plain -- credentials are sent without TLS (dev only)")
 		}
 	}
 }
@@ -367,7 +451,7 @@ func logStartup(cfg config.Config) {
 // secret itself is never logged.
 func logActivation(cfg config.Config) {
 	if !cfg.ActivationEnabled() {
-		applog.Infof("activation links: DISABLED (no activation_secret) -- creating a user requires a password")
+		applog.Infof("activation links: DISABLED (no activation secret) -- creating a user requires a password")
 		return
 	}
 	applog.Infof("activation links: ENABLED -- users can be created without a password; links stay valid for %s",
@@ -376,7 +460,7 @@ func logActivation(cfg config.Config) {
 		applog.Infof("pending activations: marked in %q -- users need write access to their own %s",
 			cfg.ActivationMarkerAttr, cfg.ActivationMarkerAttr)
 	} else {
-		applog.Infof("pending activations: not marked (no activation_marker_attr) -- the user list cannot show who has not activated yet")
+		applog.Infof("pending activations: not marked (no activation marker attribute) -- the user list cannot show who has not activated yet")
 	}
 }
 

@@ -1,0 +1,295 @@
+# weft configuration. Copy to /etc/weft.conf (or ./weft.conf) and adjust.
+#
+# The file is written like the configuration of an OpenBSD daemon: one
+# statement per line, braces for blocks and lists, "#" for comments, "\" at
+# the end of a line to continue it. Values with spaces or special characters
+# go in double quotes. Check a file without starting weft:  weft -n -config FILE
+# Coming from a weft.toml?  weft -convert weft.toml > weft.conf
+#
+#   name = "value"     defines a macro, used below as $name
+#   include "file"     reads another file at this point (relative paths are
+#                      relative to the including file)
+#
+# Every setting except the directory URL and the base DN has a sensible
+# default; the minimal configuration is the directory block below.
+
+# --- Directory server (required) ---
+directory "ldaps://ldap.example.org:636" {
+	base "dc=example,dc=org"
+
+	# Server flavor: ldapd (OpenBSD ldapd(8), default) or openldap. Same wire
+	# protocol; the flavor selects server-specific behaviour (OpenLDAP renames
+	# uids atomically via ModifyDN). See README for the OpenLDAP ACLs.
+	# type ldapd
+
+	# Naming attribute of user entries: uid (default) or cn. This becomes the
+	# RDN of every user entry (<attribute>=<value>,ou=people,<base>), the login
+	# name, and the value tracked in group memberUid. Use cn for directories
+	# that name user entries by cn= instead of uid= -- e.g. some Matrix/Synapse
+	# LDAP setups map cn to the login attribute (matrix-synapse-ldap3's
+	# `attributes.uid` config key). The value keeps the same strict charset
+	# either way: Synapse's own localpart rules reject spaces/uppercase/
+	# non-ASCII, so cn must hold a short login handle here (e.g. "jdoe"), not a
+	# full display name -- givenName/sn/displayName remain free text for that.
+	# naming attribute uid
+
+	# For a LOCAL setup (weft and ldapd on the same host) the simplest option
+	# is the Unix socket -- no TLS, no certificates:
+	#   directory "ldapi:///var/run/ldapi" { ... }
+	# With an ldapi:// URL the tls, ca file and plain bind settings are all
+	# IGNORED (the socket is local, secured by filesystem permissions). The
+	# matching ldapd.conf needs:  listen on "/var/run/ldapi"
+
+	# Transport security to the LDAP server (network transports only):
+	#   tls ldaps     implicit TLS (recommended; use with an ldaps:// URL)
+	#   tls starttls  ldap:// then StartTLS
+	#   tls plain     NO TLS -- requires "plain bind", dev only
+	tls ldaps
+	# ca file "/etc/ssl/ldap-ca.pem"   # preferred for a privately-signed server cert
+	# no tls verify                    # skip cert verification (self-signed); logs a
+	#                                  # warning. Also the -insecure flag. Prefer ca file.
+	# plain bind                       # dev only
+
+	# Admin identity. You log in by typing the admin uid as the username; the
+	# session then binds as the admin DN, which MUST equal ldapd's rootdn. weft
+	# prints the resolved DN at startup and shows it in the setup wizard.
+	admin uid "admin"
+	# admin dn: the bind DN. Leave unset to derive uid=<admin uid>,ou=people,<base>.
+	# Set it when your rootdn has a different shape, e.g.:
+	# admin dn "cn=admin,dc=example,dc=org"
+	#
+	# For a self-service-only deployment switch the admin login off: the admin
+	# uid is rejected at login, so no admin/management UI is reachable. (The
+	# rootdn still works out-of-band and for the one-time setup wizard.) The
+	# active mode is printed at startup ("admin login: ENABLED/DISABLED").
+	# no admin login
+	#
+	# admin password change (default) offers "change password" in the admin
+	# session. It writes userPassword on the admin DN, so it only works when
+	# that is a real entry; a rootdn's password is rootpw / olcRootPW in the
+	# server config (weft detects that and refuses). Hide the option with:
+	# no admin password change
+
+	# Directory layout (defaults shown).
+	# people ou "people"
+	# groups ou "groups"
+	# primary group "users"      # shared default primary group
+
+	# POSIX defaults.
+	# uid range 10000 59999
+	# gid range 10000 59999
+	# home "/home/{uid}"
+	# shell "/bin/ksh"
+
+	# Mail attribute mapping. Without an alias attribute, aliases are stored
+	# as extra values of the mail attribute.
+	# mail attribute "mail"
+	# mail alias attribute "mailAlternateAddress"
+
+	# Attributes OUTSIDE the inetOrgPerson chain (e.g. "c"/countryName, or
+	# site-specific ones like a radio call name) need an auxiliary objectClass
+	# whose schema is loaded on the server, listed here:
+	# extra classes { policePerson }
+}
+
+# --- Extra user attributes ---
+# Each attribute statement adds a single-valued attribute to the user form,
+# detail view and import. The word after "attribute" is the name of the LDAP
+# attribute; the labels are shown in the UI (fallback: the other language,
+# then that name). "required" makes it mandatory.
+#
+# The set below covers what a twenty-search/Matrix user-directory sync reads
+# from the directory. All of these are MAY attributes of the inetOrgPerson
+# chain, so they work without schema changes:
+#
+# attribute telephoneNumber  label de "Telefon"                 en "Phone"
+# attribute ou               label de "Dienststelle"            en "Department"
+# attribute departmentNumber label de "Einheit / Fachbereich"   en "Unit / section"
+# attribute o                label de "Landes- / Bundesbehörde" en "Organization"
+# attribute st               label de "Bundesland"              en "State"
+# attribute l                label de "Dienstort"               en "Locality"
+# attribute title            label de "Dienstfunktion"          en "Title"
+# attribute labeledURI       label de "URL"                     en "URL"
+#
+# An attribute with a block can restrict the value to a fixed set of options,
+# rendered as a dropdown instead of free text. This one opts a user out of
+# cross-node/federated search (e.g. twenty-search's Ldap-External source
+# filter) or out of search entirely:
+#
+# attribute destinationIndicator {
+#	label de "Externe Sichtbarkeit" en "External visibility"
+#
+#	# Written to every newly created entry that names no other value; an
+#	# existing entry without the attribute is shown as this option but not
+#	# changed (unless the attribute is required).
+#	default ShowEverywhere
+#
+#	# Same effect as no attribute at all.
+#	option ShowEverywhere label de "Überall sichtbar" en "Visible everywhere"
+#	# twenty-search's Ldap-External filter already honors this value.
+#	option HideExternally label de "Nur lokal" en "Local only"
+#	# NOT YET enforced anywhere -- twenty-search's Ldap-Default source filter
+#	# would need the same (!(destinationIndicator=...)) clause.
+#	option HideCompletely label de "Keine Suche" en "None"
+#
+#	# An option with the value "" clears the attribute when chosen:
+#	# option "" label de "Nicht gesetzt" en "Not set"
+# }
+#
+# This one requires an auxiliary class (see "extra classes" above) -- it is
+# NOT valid on plain inetOrgPerson:
+# attribute c label de "Land" en "Country"
+
+# --- Test users ---
+# Adds a "generate test users" option to the bulk import wizard: given a
+# first/last name and a count, it creates a block of synthetic users
+# (e.g. anna_m000, anna_m001, ...) with randomised values for whichever of
+# the extra attributes above are configured (st, l, o, ou, departmentNumber,
+# title, telephoneNumber). For load-testing/demo data only -- off by default,
+# since bulk account creation deserves an explicit opt-in even though it
+# grants no capability an admin doesn't already have via the regular import.
+# Also adds a "fill in test data" button to the dialog for a single new user:
+# it fills the empty fields the same way, with the next free number as uid.
+# test users
+#
+# With a mail domain, generated test users get a mail address. The domain is
+# the parent of the test domains, one per German state: a test user whose
+# state (st) is Bayern gets anna.mueller@bayern.<this domain>, one from
+# Baden-Württemberg anna.mueller@baden-wuerttemberg.<this domain>. Without st
+# among the extra attributes a state is picked just for the address. Without
+# a mail domain: no mail address, unless a domain is typed into the import
+# wizard (which then applies to the whole block).
+# test users {
+#	mail domain "test.example.org"
+# }
+
+# --- Password hashing (bcrypt -> {CRYPT}) ---
+# password {
+#	bcrypt cost 12
+#	max length 72       # bcrypt truncates beyond 72 bytes
+# }
+
+# --- Activation links ---
+# With an activation secret, a user can be created without a password: the
+# admin gets a one-time link to pass on, and opening it makes weft generate
+# the password and show it to the user once (see "Activation links" in the
+# README). The link cannot be used to log in anywhere, and the admin never
+# learns the password.
+#
+# The secret keys the HMAC that turns a link's token into the bind password
+# weft stores (hashed) until activation. It is the only thing weft needs for
+# this, and it is configuration, not state:
+#   * generate it once:  weft -genkey > /etc/weft.secrets   (a ready file as
+#     shown below), or  weft -genkey-raw  /  openssl rand -base64 32  for the
+#     bare value (at least 32 characters)
+#   * changing it invalidates every link not yet redeemed and hides the
+#     activation times recorded so far (see "marker attribute")
+#   * several weft instances in front of one directory need the same value
+#   * the value is never logged
+# Without a secret (default) the feature is off: creating a user requires a
+# password.
+#
+# Keep the secret out of this file. Put it in a file of its own that only
+# root and weft's group can read,
+#
+#	# /etc/weft.secrets -- chown root:_weft, chmod 0640
+#	activation {
+#		secret "PASTE-THE-OUTPUT-OF-openssl-rand-base64-32-HERE"
+#	}
+#
+# and read it here:
+# include "/etc/weft.secrets"
+#
+# As soon as the configuration holds a secret, weft refuses to start unless
+# every file it read -- this one and the included ones -- is owned by root or
+# by the user weft is started as, and is neither group writable nor
+# accessible by others (chmod 0640 or 0600). A configuration without a secret
+# may stay world readable. Write the secret as a quoted string, not as a
+# macro: a macro value is split into words again, and base64 ends in "=".
+# In a container, take it from the environment instead, which is not subject
+# to the file check: the value itself in WEFT_ACTIVATION_SECRET, or the path
+# of a raw file that holds nothing but the value (a Docker or Kubernetes
+# secret such as /run/secrets/weft_activation) in WEFT_ACTIVATION_SECRET_FILE.
+#
+# activation {
+#	link ttl 7d         # how long a link stays redeemable
+#
+#	# marker attribute: an LDAP attribute in which weft notes that a user's
+#	# link is outstanding, and until when
+#	# ("weft-activation:2026-12-06T00:00:00Z"), so the user list can show who
+#	# has not activated yet. Without it weft cannot tell a pending account
+#	# from an activated one. When the user redeems the link, the value becomes
+#	# the time of that, signed with a key derived from the activation secret
+#	# ("weft-activated:<time>:<mac>"), shown in the user details. The value
+#	# holds no token; it is display only.
+#	#   * pick an attribute the user entries allow and nothing else uses or
+#	#     displays, e.g. businessCategory or employeeType
+#	#   * users must be able to write it in their own entry -- the user
+#	#     removes the marker when activating. ldapd.conf:
+#	#       allow write access to subtree "ou=people,<base>" attribute businessCategory by self
+#	#     (OpenLDAP: see "Pending activations" in the README). Without that
+#	#     rule activation still works; the marker then stays until the admin
+#	#     sets a password or issues a new link, and weft logs a warning.
+#	# Env: WEFT_ACTIVATION_MARKER_ATTR.
+#	# marker attribute businessCategory
+# }
+
+# --- Sandbox ---
+# Every non-dev run uses privilege separation (a monitor/worker process split;
+# see README). When STARTED AS ROOT the worker chroot(2)s and drops privileges
+# to the user and group below; on OpenBSD it also applies pledge(2)/unveil(2).
+# The chroot/privdrop is skipped automatically when not started as root.
+# "no sandbox" keeps the process split but turns off chroot/pledge/unveil.
+# no sandbox
+# chroot "/var/empty"    # chroot dir when root; "no chroot" keeps privdrop only
+# user "_weft"           # drop to this user when root; "no user" keeps the uid
+# group "_weft"          # default: the user's primary group
+#
+# NOTE: a chroot to /var/empty removes access to DNS and to Unix sockets. For a
+# chrooted setup, use ldaps://<IP-address> (not a hostname) with a ca file.
+# With an ldapi:// URL weft skips the chroot automatically (the socket is
+# outside it); privilege drop and pledge/unveil still apply. With a hostname,
+# use an IP address or "no chroot".
+
+# --- Logging ---
+# stderr (default): one line per request/event to stderr, for the supervisor
+#   to capture (journald, runit/svlogd, FreeBSD daemon(8) -S, ...).
+# syslog: write to the local syslog. Under privsep the (non-chrooted)
+#   monitor owns the syslog connection and reconnects across syslogd restarts,
+#   and forwards the chrooted worker's log lines to it. Idiomatic for OpenBSD
+#   rc.d. The tag defaults to "weft".
+# log to stderr
+# log to syslog tag "weft"
+#
+# log level sets how much is logged (independent of the destination above):
+#   debug -- adds one line per LDAP operation: dial, bind DN, search
+#            base/filter/result count, add/modify/delete DN. Never credentials
+#            (a modify logs attribute names, not values), but DNs and filters --
+#            for diagnosing directory problems, not for permanent use.
+#   info  -- (default) lifecycle events and one line per HTTP request.
+#   warn  -- only problems; this is what switches the access log off.
+#   error -- only failures.
+# Towards syslog the level also selects the severity, so syslog.conf can filter.
+# log level info
+
+# --- HTTP server ---
+# Put relayd/httpd in front for TLS. The address is an IP address, a host name
+# or * for every address; the port defaults to 8080.
+listen on 127.0.0.1 port 8080
+# tls certificate "/etc/ssl/weft.crt"   # optional standalone TLS instead of a proxy
+# tls key "/etc/ssl/private/weft.key"
+# session timeout 30m      # idle timeout: the server expires a session after
+#                          # this long without a request (sliding), and the
+#                          # SPA switches to the login view when it expires.
+cookie secure              # "no cookie secure" ONLY for local plain-http dev
+
+# trusted proxies lists the reverse proxies (networks or single addresses) in
+# front of weft. Only a connection from one of them may supply the client IP
+# via X-Forwarded-For; weft reads the header from the right and takes the
+# first address that is not itself a trusted proxy. Without it (default) the
+# header is ignored, since any client can send it -- the login rate limit then
+# keys on the proxy's address, so all clients share one bucket. Set it
+# whenever weft runs behind relayd/httpd/nginx or a Kubernetes Ingress: relayd
+# on the same host is 127.0.0.1, a container setup is the proxy's network,
+# e.g. { 172.16.0.0/12 }. Env: WEFT_TRUSTED_PROXIES="127.0.0.1,10.0.0.0/8".
+# trusted proxies { 127.0.0.1 }

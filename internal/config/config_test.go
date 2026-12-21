@@ -21,13 +21,13 @@ func TestValidate(t *testing.T) {
 	c := validBase()
 	c.LDAPURL = ""
 	if err := c.Validate(); err == nil {
-		t.Fatal("missing ldap_url should fail")
+		t.Fatal("missing directory URL should fail")
 	}
 
 	c = validBase()
 	c.TLSMode = TLSPlain
 	if err := c.Validate(); err == nil {
-		t.Fatal("plain without allow_plain_bind should fail")
+		t.Fatal("plain without plain bind should fail")
 	}
 	c.AllowPlainBind = true
 	c.LDAPURL = "ldap://localhost:389"
@@ -38,7 +38,7 @@ func TestValidate(t *testing.T) {
 	c = validBase()
 	c.AdminUID = ""
 	if err := c.Validate(); err == nil {
-		t.Fatal("missing admin_uid should fail")
+		t.Fatal("missing admin uid should fail")
 	}
 
 	c = validBase()
@@ -66,7 +66,7 @@ func TestValidateUserAttrs(t *testing.T) {
 	}
 	c.UserExtraClasses = []string{"policePerson"}
 	if err := c.Validate(); err != nil {
-		t.Fatalf("valid user_attr config rejected: %v", err)
+		t.Fatalf("valid attribute config rejected: %v", err)
 	}
 
 	for _, bad := range []UserAttr{
@@ -80,20 +80,20 @@ func TestValidateUserAttrs(t *testing.T) {
 		c := validBase()
 		c.UserAttrs = []UserAttr{bad}
 		if err := c.Validate(); err == nil {
-			t.Fatalf("user_attr %q should be rejected", bad.Attr)
+			t.Fatalf("attribute %q should be rejected", bad.Attr)
 		}
 	}
 
 	c = validBase()
 	c.UserAttrs = []UserAttr{{Attr: "st"}, {Attr: "ST"}}
 	if err := c.Validate(); err == nil {
-		t.Fatal("duplicate user_attr (case-insensitive) should be rejected")
+		t.Fatal("duplicate attribute (case-insensitive) should be rejected")
 	}
 
 	c = validBase()
 	c.UserExtraClasses = []string{"bad class"}
 	if err := c.Validate(); err == nil {
-		t.Fatal("invalid user_extra_classes name should be rejected")
+		t.Fatal("invalid extra classes name should be rejected")
 	}
 }
 
@@ -183,7 +183,7 @@ func TestUserIDAttr(t *testing.T) {
 
 	c.UserIDAttr = "cn"
 	if err := c.Validate(); err != nil {
-		t.Fatalf("user_id_attr=cn should validate: %v", err)
+		t.Fatalf("naming attribute=cn should validate: %v", err)
 	}
 	if got := c.UserDN("felix"); got != "cn=felix,ou=people,dc=example,dc=org" {
 		t.Fatalf("UserDN with cn id attr = %q", got)
@@ -194,7 +194,7 @@ func TestUserIDAttr(t *testing.T) {
 
 	c.UserIDAttr = "mail"
 	if err := c.Validate(); err == nil {
-		t.Fatal("user_id_attr other than uid/cn should be rejected")
+		t.Fatal("naming attribute other than uid/cn should be rejected")
 	}
 }
 
@@ -224,21 +224,21 @@ func TestEscapeDNValue(t *testing.T) {
 func TestLDAPIOverridesTLS(t *testing.T) {
 	c := validBase()
 	c.LDAPURL = "ldapi:///var/run/ldapi"
-	// tls_mode stays at its default (ldaps) and allow_plain_bind is false;
+	// tls mode stays at its default (ldaps) and plain bind is false;
 	// for ldapi both must be ignored, so Validate must still pass.
 	if !c.IsLDAPI() {
 		t.Fatal("IsLDAPI should be true for ldapi:// url")
 	}
 	if err := c.Validate(); err != nil {
-		t.Fatalf("ldapi config should validate despite tls_mode/allow_plain_bind: %v", err)
+		t.Fatalf("ldapi config should validate despite tls mode and plain bind: %v", err)
 	}
 
-	// A non-ldapi url with the same (mismatching) tls_mode must still fail.
+	// A non-ldapi url with the same (mismatching) tls mode must still fail.
 	c2 := validBase()
 	c2.LDAPURL = "ldap://localhost:389"
 	c2.TLSMode = TLSLDAPS
 	if err := c2.Validate(); err == nil {
-		t.Fatal("tls_mode=ldaps with ldap:// scheme should fail")
+		t.Fatal("tls mode=ldaps with ldap:// scheme should fail")
 	}
 }
 
@@ -271,12 +271,12 @@ func TestDNHelpers(t *testing.T) {
 func TestTrustedProxies(t *testing.T) {
 	c := validBase()
 	if p, err := c.TrustedProxyPrefixes(); err != nil || len(p) != 0 {
-		t.Fatalf("default trusted_proxies = %v, %v; want empty", p, err)
+		t.Fatalf("default trusted proxies = %v, %v; want empty", p, err)
 	}
 
 	c.TrustedProxies = []string{"10.0.0.0/8", " 192.0.2.10 ", "2001:db8::1", "10.1.2.3/16"}
 	if err := c.Validate(); err != nil {
-		t.Fatalf("valid trusted_proxies rejected: %v", err)
+		t.Fatalf("valid trusted proxies rejected: %v", err)
 	}
 	p, _ := c.TrustedProxyPrefixes()
 	want := []string{"10.0.0.0/8", "192.0.2.10/32", "2001:db8::1/128", "10.1.0.0/16"}
@@ -290,7 +290,7 @@ func TestTrustedProxies(t *testing.T) {
 		c := validBase()
 		c.TrustedProxies = []string{bad}
 		if err := c.Validate(); err == nil {
-			t.Errorf("trusted_proxies %q should fail", bad)
+			t.Errorf("trusted proxies %q should fail", bad)
 		}
 	}
 }
@@ -312,12 +312,12 @@ func TestActivation(t *testing.T) {
 		t.Fatal("activation must be off without a secret")
 	}
 	if got := c.ActivationLinkTTL.D(); got != 7*24*time.Hour {
-		t.Fatalf("default activation_link_ttl = %v, want 168h", got)
+		t.Fatalf("default activation link ttl = %v, want 168h", got)
 	}
 
 	c.ActivationSecret = strings.Repeat("k", MinActivationSecretLength-1)
 	if err := c.Validate(); err == nil {
-		t.Fatal("a short activation_secret should fail")
+		t.Fatal("a short activation secret should fail")
 	}
 	c.ActivationSecret = strings.Repeat("k", MinActivationSecretLength)
 	if err := c.Validate(); err != nil {
@@ -329,7 +329,7 @@ func TestActivation(t *testing.T) {
 
 	c.ActivationLinkTTL = 0
 	if err := c.Validate(); err == nil {
-		t.Fatal("activation_link_ttl = 0 should fail")
+		t.Fatal("activation link ttl = 0 should fail")
 	}
 	// The TTL is irrelevant, and so unchecked, while the feature is off.
 	c.ActivationSecret = ""
@@ -342,7 +342,7 @@ func TestActivationMarker(t *testing.T) {
 	c := validBase()
 	c.ActivationSecret = strings.Repeat("k", MinActivationSecretLength)
 	if c.ActivationMarkerEnabled() {
-		t.Fatal("no marker without activation_marker_attr")
+		t.Fatal("no marker without activation marker attribute")
 	}
 	c.ActivationMarkerAttr = "businessCategory"
 	if err := c.Validate(); err != nil {
@@ -358,15 +358,15 @@ func TestActivationMarker(t *testing.T) {
 		"business category", "1st", // not attribute names
 		"userPassword", "UID", "objectClass", "memberUid", // built in
 		"Mail", "mailalternateaddress", // the mail attributes
-		"Title", // a user_attr
+		"Title", // a attribute
 	} {
 		c.ActivationMarkerAttr = attr
 		if err := c.Validate(); err == nil {
-			t.Errorf("activation_marker_attr = %q should fail", attr)
+			t.Errorf("activation marker attribute = %q should fail", attr)
 		}
 	}
 
-	// user_id_attr = "cn" makes cn the naming attribute, uid an ordinary one.
+	// naming attribute = "cn" makes cn the naming attribute, uid an ordinary one.
 	c.UserIDAttr = "cn"
 	c.ActivationMarkerAttr = "cn"
 	if err := c.Validate(); err == nil {
@@ -393,13 +393,13 @@ func TestTestUserMailDomain(t *testing.T) {
 	for _, d := range []string{"example.org", "test.my-org.example", "a1.b2.c3"} {
 		c.TestUserMailDomain = d
 		if err := c.Validate(); err != nil {
-			t.Errorf("test_user_mail_domain = %q should pass: %v", d, err)
+			t.Errorf("test users mail domain = %q should pass: %v", d, err)
 		}
 	}
 	for _, d := range []string{"localhost", "Example.org", "@example.org", "example.org.", "-a.example", "ex ample.org", "user@example.org"} {
 		c.TestUserMailDomain = d
 		if err := c.Validate(); err == nil {
-			t.Errorf("test_user_mail_domain = %q should fail", d)
+			t.Errorf("test users mail domain = %q should fail", d)
 		}
 	}
 
@@ -437,21 +437,21 @@ func TestActivationEnv(t *testing.T) {
 func TestIsAdminEntry(t *testing.T) {
 	c := Default()
 	c.BaseDN = "dc=example,dc=org"
-	// Derived admin_dn: the admin's entry is the people entry of admin_uid.
+	// Derived admin dn: the admin's entry is the people entry of admin uid.
 	if !c.IsAdminEntry("admin") || !c.IsAdminEntry("Admin") {
 		t.Error("the admin uid must count as the admin entry")
 	}
 	if c.IsAdminEntry("alice") {
 		t.Error("an ordinary user must not count as the admin entry")
 	}
-	// An explicit admin_dn may name a people entry under another uid.
+	// An explicit admin dn may name a people entry under another uid.
 	c.AdminDN = "uid=root,ou=people,dc=example,dc=org"
 	if !c.IsAdminEntry("root") || !c.IsAdminEntry("admin") {
-		t.Error("both the entry admin_dn names and the admin uid are the admin's")
+		t.Error("both the entry admin dn names and the admin uid are the admin's")
 	}
 	// A rootdn outside the people OU is nobody's user entry.
 	c.AdminDN = "cn=admin,dc=example,dc=org"
 	if c.IsAdminEntry("root") || c.IsAdminEntry("alice") {
-		t.Error("no user entry is the admin's when admin_dn lies elsewhere")
+		t.Error("no user entry is the admin's when admin dn lies elsewhere")
 	}
 }

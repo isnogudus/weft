@@ -61,10 +61,10 @@ type userDTO struct {
 	Mail        *mailDTO          `json:"mail,omitempty"`
 	Extra       map[string]string `json:"extra,omitempty"`
 	// PendingActivation is set while the directory marks an activation link
-	// as outstanding for the user (config: activation_marker_attr).
+	// as outstanding for the user (config: activation marker attribute).
 	PendingActivation *pendingActivationDTO `json:"pendingActivation,omitempty"`
 	// ActivatedAt is when the user redeemed an activation link, as the
-	// directory notes it (config: activation_marker_attr).
+	// directory notes it (config: activation marker attribute).
 	ActivatedAt *time.Time `json:"activatedAt,omitempty"`
 	// Locked is set for an account whose password is locked: it cannot log in
 	// anywhere until it is unlocked or given a new password or link.
@@ -191,7 +191,7 @@ type userListDTO struct {
 }
 
 // userCountsDTO counts users by state. Pending includes Expired; both stay
-// zero without activation_marker_attr.
+// zero without activation marker attribute.
 type userCountsDTO struct {
 	Pending int `json:"pending"`
 	Expired int `json:"expired"`
@@ -256,7 +256,7 @@ type createUserReq struct {
 	DisplayName string `json:"displayName"`
 	// Password is optional. Without it weft issues the credential itself: a
 	// generated password if GeneratePassword is set, otherwise an activation
-	// link (if activation_secret is configured; an error if not).
+	// link (if activation secret is configured; an error if not).
 	Password         string            `json:"password"`
 	GeneratePassword bool              `json:"generatePassword"`
 	POSIX            *posixReq         `json:"posix"`
@@ -376,21 +376,21 @@ type metaDTO struct {
 	// render their form fields generically.
 	UserAttrs []userAttrDTO `json:"userAttrs"`
 	// TestUserGenerator gates the "generate test users" option in the bulk
-	// import wizard (config: enable_test_user_generator).
+	// import wizard (config: test users).
 	TestUserGenerator bool `json:"testUserGenerator"`
 	// TestUserMailDomain is the parent domain of generated test users' mail
-	// addresses (config: test_user_mail_domain); empty without the generator.
+	// addresses (config: test users mail domain); empty without the generator.
 	TestUserMailDomain string `json:"testUserMailDomain,omitempty"`
 	// AdminCanChangeOwnPassword gates "Mein Passwort" in the admin session
-	// (config: admin_can_change_own_password).
+	// (config: admin password change).
 	AdminCanChangeOwnPassword bool `json:"adminCanChangeOwnPassword"`
 	// ActivationEnabled tells the SPA that users can be created without a
-	// password (config: activation_secret); ActivationLinkTTLSeconds is how
-	// long a link then stays redeemable (config: activation_link_ttl).
+	// password (config: activation secret); ActivationLinkTTLSeconds is how
+	// long a link then stays redeemable (config: activation link ttl).
 	ActivationEnabled        bool `json:"activationEnabled"`
 	ActivationLinkTTLSeconds int  `json:"activationLinkTtlSeconds"`
 	// ActivationMarker tells the SPA that users carry pendingActivation while
-	// their link is outstanding (config: activation_marker_attr), so it can
+	// their link is outstanding (config: activation marker attribute), so it can
 	// offer the filter for them.
 	ActivationMarker bool `json:"activationMarker"`
 }

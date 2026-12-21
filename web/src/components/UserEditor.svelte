@@ -140,11 +140,11 @@
   }
 
   // Test data for a single new user, from the generator the import wizard
-  // uses for whole blocks (enable_test_user_generator). It only fills what is
+  // uses for whole blocks (test users). It only fills what is
   // still empty, so it can be pressed again once the name is in.
   const testData = isNew && !!meta?.testUserGenerator
   const idLabel = idAttrIsCN ? 'cn' : 'uid'
-  // Parent of the test domains (test_user_mail_domain): a test user's address
+  // Parent of the test domains (test users mail domain): a test user's address
   // is in the domain of their state, e.g. bayern.<parent>.
   const testMailDomain = meta?.testUserMailDomain || ''
   let filling = $state(false)

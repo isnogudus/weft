@@ -1,7 +1,7 @@
 // Thin fetch wrapper around weft's JSON API. The CSRF token (returned by
 // /login and /me) is echoed back in the X-CSRF-Token header on writes.
 //
-// Session expiry: the server expires a session after session_timeout of API
+// Session expiry: the server expires a session after session timeout of API
 // inactivity (sliding). We mirror that on the client with a timer that is reset
 // on every successful request, so an idle browser switches to the login view at
 // roughly the same moment — and a 401 (session already gone) does so immediately.

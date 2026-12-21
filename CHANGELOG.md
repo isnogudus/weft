@@ -4,6 +4,65 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - 2026-12-21
+
+Upgrading from 0.9: **the configuration file has a new format, and weft no
+longer reads `weft.toml` at start.** Convert it once with
+`weft -convert weft.toml -convert-secrets weft.secrets > weft.conf`;
+"Migrating from weft.toml" in the README has the details and maps every
+option. `WEFT_*` environment variables
+and flags are unchanged, so a deployment configured through the environment
+alone needs no change. In the Helm chart, `weft.configToml` became
+`weft.config`.
+
+### Changed
+- **`weft.conf` replaces `weft.toml`.** The configuration is now written in
+  the style of OpenBSD daemons such as `httpd.conf` and `relayd.conf`: one
+  statement per line, blocks in braces, macros and `include`, parsed with
+  [obsdconf](https://github.com/isnogudus/obsdconf).
+
+  ```
+  directory "ldaps://ldap.example.org:636" {
+  	base "dc=example,dc=org"
+  }
+
+  attribute destinationIndicator {
+  	label de "Externe Sichtbarkeit" en "External visibility"
+  	default ShowEverywhere
+  	option ShowEverywhere label de "Überall sichtbar" en "Visible everywhere"
+  	option HideExternally label de "Nur lokal" en "Local only"
+  }
+  ```
+
+  A file is checked as a whole and every error is reported with its line. A
+  `-config` path ending in `.toml` is refused with a pointer to the
+  migration. Error messages and log lines name the new statements.
+- **A configuration that holds the activation secret must be private.** With
+  `activation { secret "…" }` in `weft.conf` or an included file, weft
+  refuses to start unless every file it read is owned by root or the user
+  weft is started as and is neither group writable nor accessible by others.
+  The intended place is a file of its own, read with `include`. A
+  configuration without the secret may stay world readable, and
+  `WEFT_ACTIVATION_SECRET` is not subject to the check.
+
+### Added
+- **`weft -convert FILE`** prints the `weft.conf` for an existing
+  `weft.toml`. With `-convert-secrets FILE` the activation secret goes into a
+  private file of its own, which the result includes; it is never written to
+  `weft.conf`. weft reads the result back and refuses to print one that does
+  not mean the same as the original. A migration aid, to be removed in a
+  later release.
+- **`WEFT_ACTIVATION_SECRET_FILE`** names a raw file that holds nothing but
+  the activation secret, the way Docker and Kubernetes hand out secrets
+  (`/run/secrets/…`, a Secret volume). It keeps the value out of the
+  environment. Setting it together with `WEFT_ACTIVATION_SECRET` is an error.
+- **`weft -genkey`** prints a new activation secret as a file for
+  `weft.conf` to include (`weft -genkey > /etc/weft.secrets`), and
+  `weft -genkey-raw` the bare value for a Docker or Kubernetes secret. weft
+  still never generates a secret on its own at start.
+- **`weft -n`** checks the configuration and exits. It also names macros
+  that are defined but never used; a normal start logs them as warnings.
+
 ## [0.9.1] - 2026-12-21
 
 Upgrading from 0.9.0: no configuration change is required. Entries created
@@ -483,7 +542,8 @@ First public release.
 - Docs and OpenBSD operational examples: `weft.toml`, `ldapd.conf` (schema +
   ACLs), `rc.d` service, `relayd` TLS termination.
 
-[Unreleased]: https://github.com/isnogudus/weft/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/isnogudus/weft/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/isnogudus/weft/releases/tag/v0.10.0
 [0.9.1]: https://github.com/isnogudus/weft/releases/tag/v0.9.1
 [0.9.0]: https://github.com/isnogudus/weft/releases/tag/v0.9.0
 [0.8.0]: https://github.com/isnogudus/weft/releases/tag/v0.8.0

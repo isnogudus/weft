@@ -55,7 +55,7 @@ func TestSetLockedSparesTheAdmin(t *testing.T) {
 	f.AddUser(directoryUser("root"), "pw")
 	s.cfg.AdminDN = s.cfg.UserDN("root")
 	if err := s.SetLocked(ctx, admin, "root", true); !errors.Is(err, ErrAdminEntry) {
-		t.Fatalf("lock the entry admin_dn names: got %v, want ErrAdminEntry", err)
+		t.Fatalf("lock the entry admin dn names: got %v, want ErrAdminEntry", err)
 	}
 }
 

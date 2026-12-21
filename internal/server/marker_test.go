@@ -15,7 +15,7 @@ import (
 )
 
 // markerTestServer is activationTestServer with pending activations marked in
-// the directory (activation_marker_attr).
+// the directory (activation marker attribute).
 func markerTestServer(t *testing.T, mutate func(*config.Config)) *httptest.Server {
 	t.Helper()
 	cfg := config.Default()

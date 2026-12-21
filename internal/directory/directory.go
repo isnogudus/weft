@@ -128,7 +128,7 @@ type Conn interface {
 	// a lock.
 	SetLocked(ctx context.Context, uid string, locked bool) error
 	// SetAdminPassword sets userPassword on the configured admin DN itself.
-	// That only works when admin_dn names a real entry; a synthetic rootdn
+	// That only works when admin dn names a real entry; a synthetic rootdn
 	// (password in ldapd.conf / olcRootPW) has none and yields ErrNotFound.
 	SetAdminPassword(ctx context.Context, hashedPassword string) error
 

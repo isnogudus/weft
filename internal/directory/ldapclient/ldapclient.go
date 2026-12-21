@@ -59,7 +59,7 @@ type Directory struct {
 	tlsCfg  *tls.Config              // built once at New(); nil for ldapi/plain
 	dialRaw func() (net.Conn, error) // opens a raw (un-TLS'd) connection
 	// markerKey signs and verifies the note of a redeemed activation link;
-	// zero without activation_secret.
+	// zero without activation secret.
 	markerKey directory.MarkerKey
 }
 
@@ -129,14 +129,14 @@ func buildTLSConfig(cfg config.Config) (*tls.Config, error) {
 }
 
 // dial opens a raw connection (network or via the privsep monitor) and wraps it
-// into an LDAP connection, applying TLS according to tls_mode.
+// into an LDAP connection, applying TLS according to tls mode.
 func (d *Directory) dial() (*ldap.Conn, error) {
 	raw, err := d.dialRaw()
 	if err != nil {
 		applog.Debugf("ldap: dial %s (%v)", d.cfg.LDAPURL, err)
 		return nil, err
 	}
-	applog.Debugf("ldap: dial %s (tls_mode=%s)", d.cfg.LDAPURL, d.cfg.TLSMode)
+	applog.Debugf("ldap: dial %s (tls %s)", d.cfg.LDAPURL, d.cfg.TLSMode)
 	return d.wrap(raw)
 }
 
@@ -225,7 +225,7 @@ func (c *conn) WhoAmI() string { return c.dn }
 func (c *conn) IsAdmin() bool  { return c.admin }
 func (c *conn) Close() error   { return c.lc.Close() }
 
-// --- operations (all LDAP traffic goes through these, so log_level = "debug"
+// --- operations (all LDAP traffic goes through these, so the log level is "debug"
 // shows exactly what weft asked the server, and what it got back) ---
 //
 // Passwords never reach these lines: userPassword is written pre-hashed, and
@@ -622,7 +622,7 @@ func (c *conn) UpdateUser(ctx context.Context, u directory.User) error {
 	// Mail profile (no objectClass needed for the default "mail" attribute).
 	c.modifyMail(m, u.Mail)
 
-	// Extra attributes. Entries created before user_extra_classes was
+	// Extra attributes. Entries created before extra classes was
 	// configured may lack the auxiliary classes; add the missing ones so the
 	// schema accepts the attributes.
 	if len(c.d.cfg.UserAttrs) > 0 {
@@ -926,7 +926,7 @@ func (c *conn) CreateBaseDN(_ context.Context) error {
 	dn := c.d.cfg.BaseDN
 	parsed, err := ldap.ParseDN(dn)
 	if err != nil || len(parsed.RDNs) == 0 || len(parsed.RDNs[0].Attributes) == 0 {
-		return fmt.Errorf("ldap: cannot parse base_dn %q", dn)
+		return fmt.Errorf("ldap: cannot parse base DN %q", dn)
 	}
 	rdn := parsed.RDNs[0].Attributes[0]
 	attr, val := strings.ToLower(rdn.Type), rdn.Value

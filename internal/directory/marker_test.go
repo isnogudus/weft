@@ -82,7 +82,7 @@ func TestActivatedNeedsTheSignature(t *testing.T) {
 	}
 }
 
-// Without activation_secret there is no key, and then no note: an unsigned
+// Without activation secret there is no key, and then no note: an unsigned
 // one would be worth nothing.
 func TestNoMarkerKey(t *testing.T) {
 	if k := NewMarkerKey(""); k != nil {

@@ -105,7 +105,7 @@ export function testUserExtra(userAttrs = []) {
 }
 
 // testUserMailDomain is the test domain of a German state: its name as a DNS
-// label in front of the configured parent domain (test_user_mail_domain), so
+// label in front of the configured parent domain (test users mail domain), so
 // "Baden-Württemberg" and "example.org" give "baden-wuerttemberg.example.org".
 // Without a usable state name it picks a state.
 export function testUserMailDomain(state, parentDomain) {
@@ -131,7 +131,7 @@ export function testUserMail(givenName, sn, domain) {
 // attributes actually configured (per userAttrs, from /api/meta) are filled;
 // everything else is left for the admin to edit in the review table.
 // Mail: with mailDomain every row gets an address in that one domain; without
-// it, and with mailParentDomain (config: test_user_mail_domain), each row gets
+// it, and with mailParentDomain (config: test users mail domain), each row gets
 // one in the test domain of its state; with neither, none. password is optional --
 // blank leaves each row's password empty, so the server generates a unique
 // one per row during the import (test users never get activation links); a

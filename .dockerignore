@@ -7,7 +7,10 @@ web/dist
 weft
 weft.openbsd-amd64
 # Local deployment config (contains your real LDAP endpoint) -- configuration
-# enters the container via WEFT_* env or an explicitly mounted TOML.
+# enters the container via WEFT_* env or an explicitly mounted weft.conf.
+weft.conf
+weft.secrets
+*.secret
 weft.toml
 Dockerfile
 compose.yaml
