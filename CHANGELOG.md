@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.1] - 2026-12-21
+
+Upgrading from 0.10.0: no configuration change is required.
+
+### Changed
+- **Buttons in the user details.** The actions (activation link, lock,
+  rename, edit) share one line, and "Close" has a line of its own below
+  them. The dialog is somewhat wider so that the German labels fit; on a
+  narrow screen the actions wrap instead of running out of the dialog.
+
 ## [0.10.0] - 2026-12-21
 
 Upgrading from 0.9: **the configuration file has a new format, and weft no
@@ -542,7 +552,8 @@ First public release.
 - Docs and OpenBSD operational examples: `weft.toml`, `ldapd.conf` (schema +
   ACLs), `rc.d` service, `relayd` TLS termination.
 
-[Unreleased]: https://github.com/isnogudus/weft/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/isnogudus/weft/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/isnogudus/weft/releases/tag/v0.10.1
 [0.10.0]: https://github.com/isnogudus/weft/releases/tag/v0.10.0
 [0.9.1]: https://github.com/isnogudus/weft/releases/tag/v0.9.1
 [0.9.0]: https://github.com/isnogudus/weft/releases/tag/v0.9.0

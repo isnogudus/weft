@@ -112,7 +112,7 @@
 </script>
 
 <div class="modal-backdrop" onclick={onClose}>
-  <div class="modal" onclick={(e) => e.stopPropagation()}>
+  <div class="modal detail" onclick={(e) => e.stopPropagation()}>
     <div class="spread">
       <h2>{t('Benutzer: {uid}', { uid: user.uid })}</h2>
       <button onclick={refresh} disabled={refreshing}>{refreshing ? t('Lädt …') : t('Aktualisieren')}</button>
@@ -206,16 +206,20 @@
 
     {#if error}<p class="error">{error}</p>{/if}
 
-    <div class="modal-actions">
-      {#if activationEnabled}
-        <button onclick={issueActivation} disabled={issuing}>{activation ? t('Neuen Link erzeugen') : t('Aktivierungslink erzeugen')}</button>
-      {/if}
-      {#if !isAdminEntry}
-        <button onclick={toggleLock} disabled={locking}>{locked ? t('Entsperren') : t('Sperren')}</button>
-        <button onclick={() => onRename(user)}>{t('Umbenennen')}</button>
-      {/if}
-      <button onclick={() => onEdit(user)}>{t('Bearbeiten')}</button>
-      <button class="primary" onclick={onClose}>{t('Schließen')}</button>
+    <div class="modal-actions detail-actions">
+      <div class="action-row">
+        {#if activationEnabled}
+          <button onclick={issueActivation} disabled={issuing}>{activation ? t('Neuen Link erzeugen') : t('Aktivierungslink erzeugen')}</button>
+        {/if}
+        {#if !isAdminEntry}
+          <button onclick={toggleLock} disabled={locking}>{locked ? t('Entsperren') : t('Sperren')}</button>
+          <button onclick={() => onRename(user)}>{t('Umbenennen')}</button>
+        {/if}
+        <button onclick={() => onEdit(user)}>{t('Bearbeiten')}</button>
+      </div>
+      <div class="close-row">
+        <button class="primary" onclick={onClose}>{t('Schließen')}</button>
+      </div>
     </div>
   </div>
 </div>
@@ -227,4 +231,16 @@
     margin-bottom: 1rem;
   }
   .new-link h3 { margin: 0 0 0.6rem; font-size: 1.05rem; color: var(--accent); }
+
+  /* Wide enough for the four actions below to share one line, in both
+     languages and with the longer "Entsperren". */
+  .modal.detail { max-width: 660px; }
+  /* The actions share one line; "Close" always has a line of its own below
+     them, so it sits in the same place whatever else is offered. Where the
+     dialog is too narrow for one line (a phone), the actions wrap rather than
+     run out of the dialog. */
+  .detail-actions { flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
+  .action-row, .close-row { display: flex; gap: 0.5rem; justify-content: flex-end; }
+  .action-row { flex-wrap: wrap; }
+  .action-row button { white-space: nowrap; }
 </style>
